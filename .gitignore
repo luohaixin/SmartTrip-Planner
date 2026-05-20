@@ -1,0 +1,99 @@
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+# Dependencies
+node_modules
+.pnp
+.pnp.js
+
+# Build outputs
+dist
+dist-ssr
+*.local
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+
+# API Keys and credentials (any file that might contain secrets)
+*secret*
+*credential*
+*.key
+*.pem
+*.p12
+*.pfx
+
+# Tauri
+src-tauri/target/
+src-tauri/Cargo.lock
+
+# Android - sensitive files
+src-tauri/gen/android/app/smarttrip.keystore
+src-tauri/gen/android/app/keystore.properties
+src-tauri/gen/android/local.properties
+src-tauri/gen/android/app/build/
+src-tauri/gen/android/app/.gradle/
+src-tauri/gen/android/.gradle/
+src-tauri/gen/android/build/
+src-tauri/gen/android/app/src/main/assets/
+src-tauri/gen/android/app/src/main/res/values/secrets.xml
+
+# iOS
+src-tauri/gen/ios/build/
+*.mobileprovision
+*.p12
+*.cer
+*.certSigningRequest
+
+# Database files
+*.db
+*.db-journal
+*.sqlite
+*.sqlite3
+
+# Cache
+.cache/
+*.cache
+
+# Test coverage
+coverage/
+.nyc_output/
+
+# Temporary files
+*.tmp
+*.temp
+*.bak
+*.backup
+
+# OS generated files
+Thumbs.db
+.DS_Store
+*.swp
+*.swo
+*~
+
+# Lock files (optional - keep package-lock.json for reproducibility)
+# yarn.lock
+# pnpm-lock.yaml

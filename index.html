@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/vite.svg" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    
+    <!-- 移动端视口配置 -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#3b82f6" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="SmartTrip" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="format-detection" content="telephone=no" />
+    
+    <!-- 描述信息 -->
+    <meta name="description" content="SmartTrip - 智能旅游规划系统，AI 驱动的个性化旅行助手" />
+    
+    <title>SmartTrip - 智能旅游规划</title>
+    
+    <!-- 加载状态样式 -->
+    <style>
+      #loading {
+        position: fixed;
+        top: 0;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        z-index: 9999;
+        transition: opacity 0.3s ease-out;
+      }
+      #loading.hidden {
+        opacity: 0;
+        pointer-events: none;
+      }
+      #loading .spinner {
+        width: 50px;
+        height: 50px;
+        border: 4px solid rgba(255, 255, 255, 0.3);
+        border-top-color: white;
+        border-radius: 50%;
+        animation: spin 1s linear infinite;
+      }
+      #loading .text {
+        color: white;
+        margin-top: 16px;
+        font-size: 18px;
+        font-weight: 500;
+      }
+      #loading .subtext {
+        color: rgba(255, 255, 255, 0.7);
+        margin-top: 8px;
+        font-size: 14px;
+      }
+      @keyframes spin {
+        to { transform: rotate(360deg); }
+      }
+      #error-display {
+        position: fixed;
+        top: 10px;
+        left: 10px;
+        right: 10px;
+        background: #fee2e2;
+        border: 2px solid #ef4444;
+        border-radius: 8px;
+        padding: 16px;
+        color: #991b1b;
+        font-family: monospace;
+        font-size: 12px;
+        z-index: 10000;
+        display: none;
+        white-space: pre-wrap;
+        word-break: break-word;
+        max-height: 50vh;
+        overflow-y: auto;
+      }
+    </style>
+  </head>
+
+  <body>
+    <!-- 加载指示器 -->
+    <div id="loading">
+      <div class="spinner"></div>
+      <div class="text">SmartTrip</div>
+      <div class="subtext">正在加载...</div>
+    </div>
+    
+    <!-- 错误显示区域 -->
+    <div id="error-display"></div>
+    
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+    
+    <!-- 错误捕获和加载状态管理 -->
+    <script>
+      // 捕获 JavaScript 错误
+      window.onerror = function(msg, url, line, col, error) {
+        const errorDisplay = document.getElementById('error-display');
+        errorDisplay.style.display = 'block';
+        errorDisplay.textContent += 'Error: ' + msg + '\nLine: ' + line + '\n\n';
+        return false;
+      };
+      
+      window.addEventListener('unhandledrejection', function(event) {
+        const errorDisplay = document.getElementById('error-display');
+        errorDisplay.style.display = 'block';
+        errorDisplay.textContent += 'Promise Error: ' + event.reason + '\n\n';
+      });
+      
+      // 检查 React 是否加载成功
+      window.addEventListener('load', function() {
+        setTimeout(function() {
+          const root = document.getElementById('root');
+          const loading = document.getElementById('loading');
+          
+          // 如果 root 为空，说明 React 没有渲染
+          if (!root || root.children.length === 0) {
+            const errorDisplay = document.getElementById('error-display');
+            errorDisplay.style.display = 'block';
+            errorDisplay.textContent += 'Warning: React app failed to render. Root element is empty.\n';
+          } else {
+            // React 渲染成功，隐藏加载指示器
+            loading.classList.add('hidden');
+          }
+        }, 3000); // 等待 3 秒检查
+      });
+    </script>
+  </body>
+</html>
