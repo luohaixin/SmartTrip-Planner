@@ -93,8 +93,8 @@ class BackupService {
     }
 
     if (includeAppConfig) {
-      const configKeys = ['llm_api_key', 'llm_model', 'llm_base_url', 'amap_key', 'weather_provider', 'weather_api_key'];
-      for (const key of configKeys) {
+      const nonSensitiveKeys = ['llm_model', 'llm_base_url', 'weather_provider'];
+      for (const key of nonSensitiveKeys) {
         const value = await AppConfigService.get(key);
         if (value !== null) {
           backupData.data.appConfig.push({ key, value });

@@ -9,16 +9,12 @@ import { Separator } from "@/components/ui/separator";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
+import { Dialog, DialogHeader, DialogTitle, DialogClose, DialogContent } from "@/components/ui/dialog";
 import {
   MapPin,
   Calendar,
   DollarSign,
   ArrowLeft,
-  Navigation,
-  Utensils,
-  Hotel,
-  Camera,
   AlertCircle,
   Cloud,
   Droplets,
@@ -33,52 +29,25 @@ import {
   Delete,
   Image,
   ChevronRight,
-  ExternalLink,
   Play,
   RotateCcw,
   CheckCircle2,
+  Clock,
 } from "lucide-react";
 import { ItineraryService, ItineraryDayService, TripProgressService } from "@/lib/db-services";
 import type { Itinerary, ItineraryDay, ItineraryNode, TripProgress } from "@/types/database";
 import { useAppStore } from "@/stores/appStore";
 import { formatDate, formatCurrency, getDaysDiff } from "@/lib/utils";
+import { NODE_TYPE_ICONS, NODE_TYPE_LABELS } from "@/lib/nodeTypeMaps";
 import { weatherService, poiService } from "@/services";
 import type { WeatherData, POIResult, POIDetail } from "@/services";
 import { Toast, useToast } from "@/components/ui/toast";
-import { Dialog, DialogHeader, DialogTitle, DialogClose, DialogContent, DialogFooter } from "@/components/ui/dialog";
-import { Phone, Clock, Globe, Star, Ticket, Tag, Info } from "lucide-react";
 import { ImageGallery } from "@/components/ImageGallery";
+import { NodeEditForm } from "@/components/NodeEditForm";
+import { POIDetailDialog } from "@/components/POIDetailDialog";
 import { handleImageError, getAttractionImage } from "@/services/imageService";
-
-const openMap = (lat: number, lng: number, name: string) => {
-  const encodedName = encodeURIComponent(name);
-  
-  const iosUrl = `maps://maps.apple.com/?q=${encodedName}&ll=${lat},${lng}`;
-  const amapAndroidUrl = `amapuri://route?sourceApplication=SmartTrip&dlat=${lat}&dlon=${lng}&dname=${encodedName}&dev=0&t=0`;
-  const webUrl = `https://ditu.amap.com/search?query=${encodedName}&location=${lat},${lng}`;
-
-  if (navigator.userAgent.match(/(iPod|iPhone|iPad)/)) {
-    window.location.href = iosUrl;
-  } else if (navigator.userAgent.match(/Android/)) {
-    const amapLink = document.createElement('a');
-    amapLink.href = amapAndroidUrl;
-    amapLink.target = '_blank';
-    document.body.appendChild(amapLink);
-    amapLink.click();
-    document.body.removeChild(amapLink);
-    
-    setTimeout(() => {
-      const fallbackLink = document.createElement('a');
-      fallbackLink.href = webUrl;
-      fallbackLink.target = '_blank';
-      document.body.appendChild(fallbackLink);
-      fallbackLink.click();
-      document.body.removeChild(fallbackLink);
-    }, 1000);
-  } else {
-    window.open(webUrl, '_blank');
-  }
-};
+import { exportService, type ExportFormat } from "@/services/exportService";
+import { pdfExportService } from "@/services/pdfExportService";
 
 const statusMap = {
   draft: { label: "草稿", variant: "secondary" as const },
@@ -86,32 +55,8 @@ const statusMap = {
   completed: { label: "已完成", variant: "outline" as const },
 };
 
-const nodeTypeIcons = {
-  transport: Navigation,
-  attraction: Camera,
-  dining: Utensils,
-  hotel: Hotel,
-  activity: MapPin,
-  free_time: Clock,
-};
-
-const nodeTypeLabels = {
-  transport: "交通",
-  attraction: "景点",
-  dining: "餐饮",
-  hotel: "住宿",
-  activity: "活动",
-  free_time: "自由活动",
-};
-
-const nodeTypeOptions = [
-  { value: "transport", label: "交通" },
-  { value: "attraction", label: "景点" },
-  { value: "dining", label: "餐饮" },
-  { value: "hotel", label: "住宿" },
-  { value: "activity", label: "活动" },
-  { value: "free_time", label: "自由活动" },
-];
+const nodeTypeIcons = NODE_TYPE_ICONS;
+const nodeTypeLabels = NODE_TYPE_LABELS;
 
 export default function ItineraryDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -288,6 +233,25 @@ export default function ItineraryDetailPage() {
     }
   };
 
+  const handleExport = async (format: ExportFormat | 'pdf') => {
+    if (!itinerary) return;
+
+    try {
+      if (format === 'pdf') {
+        await pdfExportService.downloadPDF(itinerary, days);
+        showToast("PDF 导出成功", "success");
+        return;
+      }
+
+      const data = exportService.exportItinerary(itinerary, days, { format });
+      await exportService.downloadFile(data);
+      showToast(`${format.toUpperCase()} 导出成功`, "success");
+    } catch (err) {
+      showToast("导出失败，请重试", "error");
+      console.error("Export error:", err);
+    }
+  };
+
   const parseNodes = (nodesJson: string): ItineraryNode[] => {
     try {
       return JSON.parse(nodesJson);
@@ -308,21 +272,19 @@ export default function ItineraryDetailPage() {
     setEditNodeData(null);
   };
 
-  const saveNode = async () => {
-    if (!editingDayId || editingNodeIndex === null || !editNodeData) return;
-
+  const saveNode = async (dayId: number, nodeIndex: number, nodeData: ItineraryNode) => {
     try {
-      const day = days.find((d) => d.id === editingDayId);
+      const day = days.find((d) => d.id === dayId);
       if (!day) return;
 
       const nodes = parseNodes(day.nodes);
-      nodes[editingNodeIndex] = editNodeData;
+      nodes[nodeIndex] = nodeData;
 
       await ItineraryDayService.updateNodes(day.id, nodes);
 
       setDays((prev) =>
         prev.map((d) =>
-          d.id === editingDayId ? { ...d, nodes: JSON.stringify(nodes) } : d
+          d.id === dayId ? { ...d, nodes: JSON.stringify(nodes) } : d
         )
       );
 
@@ -663,6 +625,33 @@ export default function ItineraryDetailPage() {
 
       <Card>
         <CardHeader className="pb-3">
+          <CardTitle className="text-base">导出行程</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" size="sm" onClick={() => handleExport('json')}>
+              JSON
+            </Button>
+            <Button variant="outline" size="sm" onClick={() => handleExport('csv')}>
+              CSV
+            </Button>
+            <Button variant="outline" size="sm" onClick={() => handleExport('markdown')}>
+              Markdown
+            </Button>
+            <Button variant="outline" size="sm" onClick={() => handleExport('ical')}>
+              iCal
+            </Button>
+            <Button variant="secondary" size="sm" onClick={() => handleExport('pdf')}>
+              PDF
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+
+      <Separator />
+
+      <Card>
+        <CardHeader className="pb-3">
           <div className="flex items-center justify-between">
             <CardTitle className="flex items-center gap-2">
               <Cloud className="h-5 w-5" />
@@ -955,107 +944,15 @@ export default function ItineraryDetailPage() {
 
                           if (isEditingNode && editNodeData) {
                             return (
-                              <div
+                              <NodeEditForm
                                 key={idx}
-                                className="p-4 rounded-lg border bg-muted/30"
-                              >
-                                <div className="space-y-3">
-                                  <div className="grid grid-cols-2 gap-4">
-                                    <div>
-                                      <Label htmlFor={`node-name-${day.id}-${idx}`}>名称</Label>
-                                      <Input
-                                        id={`node-name-${day.id}-${idx}`}
-                                        value={editNodeData.name}
-                                        onChange={(e) => setEditNodeData({ ...editNodeData, name: e.target.value })}
-                                      />
-                                    </div>
-                                    <div>
-                                      <Label htmlFor={`node-type-${day.id}-${idx}`}>类型</Label>
-                                      <select
-                                        id={`node-type-${day.id}-${idx}`}
-                                        value={editNodeData.type}
-                                        onChange={(e) => setEditNodeData({ ...editNodeData, type: e.target.value as ItineraryNode["type"] })}
-                                        className="flex h-9 w-full appearance-none rounded-md border border-input bg-transparent px-3 py-1 pr-8 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                                      >
-                                        {nodeTypeOptions.map((option) => (
-                                          <option key={option.value} value={option.value}>
-                                            {option.label}
-                                          </option>
-                                        ))}
-                                      </select>
-                                    </div>
-                                  </div>
-                                  <div>
-                                    <Label htmlFor={`node-location-${day.id}-${idx}`}>地址</Label>
-                                    <div className="flex gap-2">
-                                      <Input
-                                        id={`node-location-${day.id}-${idx}`}
-                                        value={editNodeData.location ? `(${editNodeData.location.lat}, ${editNodeData.location.lng})` : ''}
-                                        placeholder="点击右侧按钮选择地址"
-                                        disabled
-                                        className="flex-1"
-                                      />
-                                      <Button
-                                        variant="outline"
-                                        size="sm"
-                                        onClick={() => setShowLocationPicker(true)}
-                                      >
-                                        <MapPin className="h-4 w-4 mr-1" />
-                                        选择
-                                      </Button>
-                                    </div>
-                                  </div>
-                                  <div className="grid grid-cols-3 gap-4">
-                                    <div>
-                                      <Label htmlFor={`node-start-${day.id}-${idx}`}>开始时间</Label>
-                                      <Input
-                                        id={`node-start-${day.id}-${idx}`}
-                                        type="time"
-                                        value={editNodeData.start_time}
-                                        onChange={(e) => setEditNodeData({ ...editNodeData, start_time: e.target.value })}
-                                      />
-                                    </div>
-                                    <div>
-                                      <Label htmlFor={`node-end-${day.id}-${idx}`}>结束时间</Label>
-                                      <Input
-                                        id={`node-end-${day.id}-${idx}`}
-                                        type="time"
-                                        value={editNodeData.end_time}
-                                        onChange={(e) => setEditNodeData({ ...editNodeData, end_time: e.target.value })}
-                                      />
-                                    </div>
-                                    <div>
-                                      <Label htmlFor={`node-budget-${day.id}-${idx}`}>预算</Label>
-                                      <Input
-                                        id={`node-budget-${day.id}-${idx}`}
-                                        type="number"
-                                        value={editNodeData.budget}
-                                        onChange={(e) => setEditNodeData({ ...editNodeData, budget: parseFloat(e.target.value) || 0 })}
-                                      />
-                                    </div>
-                                  </div>
-                                  <div>
-                                    <Label htmlFor={`node-notes-${day.id}-${idx}`}>备注</Label>
-                                    <Textarea
-                                      id={`node-notes-${day.id}-${idx}`}
-                                      value={editNodeData.notes || ""}
-                                      onChange={(e) => setEditNodeData({ ...editNodeData, notes: e.target.value })}
-                                      className="resize-none"
-                                      rows={2}
-                                    />
-                                  </div>
-                                  <div className="flex gap-2 justify-end">
-                                    <Button variant="outline" size="sm" onClick={cancelEditNode}>
-                                      <X className="h-3 w-3 mr-1" />
-                                      取消
-                                    </Button>
-                                    <Button size="sm" onClick={saveNode}>
-                                      <Save className="h-3 w-3 mr-1" />
-                                      保存
-                                    </Button>
-                                  </div>
-                                </div>
-                              </div>
+                                node={editNodeData}
+                                dayId={day.id}
+                                nodeIndex={idx}
+                                onSave={saveNode}
+                                onCancel={cancelEditNode}
+                                onOpenLocationPicker={() => setShowLocationPicker(true)}
+                              />
                             );
                           }
 
@@ -1125,163 +1022,12 @@ export default function ItineraryDetailPage() {
         </TabsContent>
       </Tabs>
 
-      <Dialog open={!!selectedPOI} onOpenChange={(open) => !open && setSelectedPOI(null)}>
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <Info className="h-5 w-5" />
-            {selectedPOI?.name && selectedPOI.name.trim() !== '' 
-              ? selectedPOI.name 
-              : (selectedPOI?.id?.startsWith('mock_') ? '景点详情' : selectedPOI?.id)}
-          </DialogTitle>
-          <DialogClose onClick={() => setSelectedPOI(null)} />
-        </DialogHeader>
-        <DialogContent className="space-y-4">
-          {poiDetailLoading ? (
-            <div className="flex justify-center py-8">
-              <RefreshCw className="h-8 w-8 animate-spin text-muted-foreground" />
-            </div>
-          ) : selectedPOI ? (
-            <>
-              {selectedPOI.photos && selectedPOI.photos.length > 0 && (
-                <div className="relative rounded-lg overflow-hidden bg-muted">
-                  <img
-                    src={selectedPOI.photos[0]}
-                    alt={selectedPOI.name || "景点图片"}
-                    className="w-full aspect-video object-cover"
-                    onError={(e) => handleImageError(e, getAttractionImage(selectedPOI.name, selectedPOI.type))}
-                  />
-                  <div className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-black/60 to-transparent p-4">
-                    <div className="flex items-center justify-between">
-                      <span className="text-white text-sm flex items-center gap-1">
-                        <Image className="h-4 w-4" />
-                        {selectedPOI.photos.length} 张图片
-                      </span>
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setGalleryImages(selectedPOI.photos || []);
-                        }}
-                      >
-                        查看全部
-                      </Button>
-                    </div>
-                  </div>
-                  {selectedPOI.photos.length > 1 && (
-                    <div className="flex gap-2 p-2 absolute top-2 right-2">
-                      <Button
-                        variant="outline"
-                        size="icon"
-                        className="h-8 w-8 bg-black/50 border-black/30 text-white hover:bg-black/70"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setGalleryImages(selectedPOI.photos || []);
-                        }}
-                      >
-                        <ChevronRight className="h-4 w-4" />
-                      </Button>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              <div className="flex items-start gap-3">
-                <div className="flex-shrink-0">
-                  {selectedPOI.rating && !isNaN(selectedPOI.rating) && (
-                    <Badge className="bg-amber-100 text-amber-700 border-amber-200 px-3 py-1">
-                      <Star className="h-4 w-4 mr-1 inline" />
-                      {selectedPOI.rating}
-                    </Badge>
-                  )}
-                </div>
-                <div className="flex-1">
-                  <p className="text-sm text-muted-foreground">{selectedPOI.type}</p>
-                  <button
-                    className="text-sm text-primary hover:underline flex items-center gap-1 mt-1"
-                    onClick={() => {
-                      if (selectedPOI.location && selectedPOI.location.lat && selectedPOI.location.lng) {
-                        openMap(selectedPOI.location.lat, selectedPOI.location.lng, selectedPOI.name || '景点');
-                      }
-                    }}
-                    title="点击在地图中查看位置"
-                  >
-                    <MapPin className="h-3 w-3" />
-                    {selectedPOI.address || '点击查看地图位置'}
-                    <ExternalLink className="h-3 w-3" />
-                  </button>
-                </div>
-              </div>
-
-              <div className="space-y-3">
-                {selectedPOI.tel && (
-                  <div className="flex items-center gap-3 text-sm">
-                    <Phone className="h-4 w-4 text-muted-foreground" />
-                    <span>{selectedPOI.tel}</span>
-                  </div>
-                )}
-                {selectedPOI.opening_hours && (
-                  <div className="flex items-center gap-3 text-sm">
-                    <Clock className="h-4 w-4 text-muted-foreground" />
-                    <span>{selectedPOI.opening_hours}</span>
-                  </div>
-                )}
-                {typeof selectedPOI.website === 'string' && selectedPOI.website.trim() && (
-                  <div className="flex items-center gap-3 text-sm">
-                    <Globe className="h-4 w-4 text-muted-foreground" />
-                    <a
-                      href={selectedPOI.website}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-primary hover:underline flex items-center gap-1"
-                    >
-                      官方网站
-                      <ExternalLink className="h-3 w-3" />
-                    </a>
-                  </div>
-                )}
-                {selectedPOI.price !== undefined && !isNaN(selectedPOI.price) && (
-                  <div className="flex items-center gap-3 text-sm">
-                    <Ticket className="h-4 w-4 text-muted-foreground" />
-                    <span className="font-semibold text-primary">
-                      {selectedPOI.price > 0 ? `¥${selectedPOI.price}` : '免费'}
-                    </span>
-                  </div>
-                )}
-              </div>
-
-              {selectedPOI.tags && selectedPOI.tags.length > 0 && (
-                <div className="flex items-center gap-2">
-                  <Tag className="h-4 w-4 text-muted-foreground" />
-                  <div className="flex flex-wrap gap-1">
-                    {selectedPOI.tags.map((tag, idx) => (
-                      <span
-                        key={idx}
-                        className="text-xs px-2 py-1 bg-muted rounded-full text-muted-foreground"
-                      >
-                        {tag}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {selectedPOI.description && (
-                <div className="pt-2 border-t">
-                  <p className="text-sm text-muted-foreground leading-relaxed">
-                    {selectedPOI.description}
-                  </p>
-                </div>
-              )}
-            </>
-          ) : null}
-        </DialogContent>
-        <DialogFooter>
-          <Button variant="outline" onClick={() => setSelectedPOI(null)}>
-            关闭
-          </Button>
-        </DialogFooter>
-      </Dialog>
+      <POIDetailDialog
+        poi={selectedPOI}
+        loading={poiDetailLoading}
+        onClose={() => setSelectedPOI(null)}
+        onViewGallery={(images) => setGalleryImages(images)}
+      />
 
       <Dialog open={showLocationPicker} onOpenChange={(open) => !open && setShowLocationPicker(false)}>
         <DialogHeader>

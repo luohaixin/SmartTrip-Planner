@@ -39,6 +39,8 @@ const quickPrompts = [
   "帮我优化已有的行程",
 ];
 
+const MAX_INPUT_LENGTH = 2000;
+
 export default function ChatPage() {
   const { userPreferences, setItineraries } = useAppStore();
   const { config: llmConfig, loading: configLoading } = useAPIConfig();
@@ -71,6 +73,11 @@ export default function ChatPage() {
   const handleSubmit = async (e?: React.FormEvent) => {
     e?.preventDefault();
     if (!input.trim() || isLoading || !isConfigured || !llmConfig) return;
+
+    if (input.trim().length > MAX_INPUT_LENGTH) {
+      showToast(`输入内容过长，请限制在 ${MAX_INPUT_LENGTH} 字以内`, "error");
+      return;
+    }
 
     const userMessage: Message = {
       id: Date.now().toString(),
@@ -362,6 +369,7 @@ export default function ChatPage() {
           disabled={!isConfigured || isLoading}
           className="min-h-[60px] resize-none"
           rows={1}
+          maxLength={MAX_INPUT_LENGTH}
         />
         <Button
           type="submit"

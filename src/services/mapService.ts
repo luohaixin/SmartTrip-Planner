@@ -1,4 +1,5 @@
 import { getMapConfig } from '../lib/tauriStore';
+import { httpFetch } from '../lib/httpClient';
 
 export interface GeocodeResult {
   address: string;
@@ -516,7 +517,7 @@ export class MapService {
     const timeoutId = setTimeout(() => controller.abort(), timeout);
 
     try {
-      const response = await fetch(url, { signal: controller.signal });
+      const response = await httpFetch(url, { signal: controller.signal });
       clearTimeout(timeoutId);
       return response;
     } catch (error) {
@@ -639,7 +640,7 @@ export class MapService {
 
   private async tryOpenStreetMapReverse(lat: number, lng: number): Promise<ReverseGeocodeResult | null> {
     try {
-      const response = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&addressdetails=1&accept-language=zh-CN`);
+      const response = await httpFetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&addressdetails=1&accept-language=zh-CN`);
       const data = await response.json();
 
       if (data.display_name) {

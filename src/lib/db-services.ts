@@ -1,4 +1,5 @@
 import { initDatabase } from './db';
+import { isSensitiveKey, secureStore, secureRetrieve } from './crypto';
 import type {
   UserPreferences,
   Itinerary,
@@ -298,20 +299,31 @@ export const AppConfigService = {
   async get(key: string): Promise<string | null> {
     console.log(`[AppConfigService] Getting key: ${key}`);
     const rows = await select<AppConfig>('SELECT * FROM app_config WHERE key = ?', [key]);
-    console.log(`[AppConfigService] Key ${key} result:`, rows[0]?.value ? 'found' : 'not found');
-    return rows[0]?.value || null;
+    const rawValue = rows[0]?.value || null;
+    if (rawValue === null) {
+      console.log(`[AppConfigService] Key ${key} result: not found`);
+      return null;
+    }
+    const resolvedValue = isSensitiveKey(key)
+      ? await secureRetrieve(rawValue)
+      : rawValue;
+    console.log(`[AppConfigService] Key ${key} result:`, resolvedValue ? 'found' : 'not found');
+    return resolvedValue;
   },
 
   async set(key: string, value: string): Promise<void> {
     console.log(`[AppConfigService] Setting key: ${key}`);
     try {
+      const storedValue = isSensitiveKey(key)
+        ? await secureStore(value)
+        : value;
       await execute(
         `INSERT INTO app_config (key, value, updated_at)
          VALUES (?, ?, CURRENT_TIMESTAMP)
          ON CONFLICT(key) DO UPDATE SET
          value = excluded.value,
          updated_at = CURRENT_TIMESTAMP`,
-        [key, value]
+        [key, storedValue]
       );
       console.log(`[AppConfigService] Key ${key} saved successfully`);
     } catch (error) {

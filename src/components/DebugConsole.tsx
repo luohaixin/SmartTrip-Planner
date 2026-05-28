@@ -93,20 +93,28 @@ export function DebugConsole() {
     console.log('=== 测试存储功能 ===');
     try {
       const { getLLMConfig, setLLMConfig } = await import('@/lib/tauriStore');
-      
+
+      const originalConfig = await getLLMConfig();
+
+      const testValue = `test-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
       console.log('1. 尝试保存测试配置...');
-      await setLLMConfig({ apiKey: 'test-key-123', model: 'test-model', baseUrl: 'https://test.com' });
+      await setLLMConfig({ apiKey: testValue, model: 'test-model', baseUrl: 'https://test.com' });
       console.log('✓ 保存成功');
-      
+
       console.log('2. 尝试读取配置...');
       const config = await getLLMConfig();
       console.log('✓ 读取成功:', { apiKey: config.apiKey ? '***' : '(empty)', model: config.model });
-      
-      if (config.apiKey === 'test-key-123') {
+
+      if (config.apiKey === testValue) {
         console.log('✓ 数据验证成功！');
       } else {
         console.error('✗ 数据验证失败！保存的值和读取的值不匹配');
       }
+
+      console.log('3. 恢复原始配置...');
+      await setLLMConfig(originalConfig);
+      console.log('✓ 原始配置已恢复');
     } catch (error) {
       console.error('✗ 测试失败:', error);
     }

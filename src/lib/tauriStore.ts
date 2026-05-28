@@ -1,6 +1,8 @@
 // Tauri Store 插件封装 - 使用 localStorage 作为备选
 // 在 Android 上，Tauri Store 可能不稳定，使用 localStorage 作为可靠的备选方案
 
+import { isSensitiveKey, secureStore, secureRetrieve } from './crypto';
+
 // 检查是否在 Tauri 环境中
 function isTauri(): boolean {
   if (typeof window === 'undefined') return false;
@@ -13,15 +15,18 @@ const STORAGE_PREFIX = 'smarttrip_';
 // 保存值到存储
 export async function setStoreValue<T>(key: string, value: T): Promise<void> {
   const fullKey = STORAGE_PREFIX + key;
-  console.log(`[TauriStore] Saving: ${key}`);
+  console.log(`[TauriStore] Saving: ${key}`, isSensitiveKey(key) ? '(encrypted)' : '');
   
   try {
-    // 尝试使用 localStorage（在 Tauri 和浏览器中都可用）
-    const serializedValue = JSON.stringify(value);
+    let serializedValue = JSON.stringify(value);
+    
+    if (isSensitiveKey(key)) {
+      serializedValue = await secureStore(serializedValue);
+    }
+    
     localStorage.setItem(fullKey, serializedValue);
     console.log(`[TauriStore] Saved to localStorage: ${key}`);
     
-    // 如果在 Tauri 环境中，也尝试保存到 Tauri Store
     if (isTauri()) {
       try {
         const { Store } = await import('@tauri-apps/plugin-store');
@@ -31,7 +36,6 @@ export async function setStoreValue<T>(key: string, value: T): Promise<void> {
         console.log(`[TauriStore] Saved to Tauri Store: ${key}`);
       } catch (tauriError) {
         console.warn(`[TauriStore] Failed to save to Tauri Store: ${key}`, tauriError);
-        // localStorage 已经保存成功，不抛出错误
       }
     }
   } catch (error) {
@@ -46,11 +50,13 @@ export async function getStoreValue<T>(key: string, defaultValue?: T): Promise<T
   console.log(`[TauriStore] Getting: ${key}`);
   
   try {
-    // 首先尝试从 localStorage 获取
     const localValue = localStorage.getItem(fullKey);
     if (localValue !== null) {
       try {
-        const parsedValue = JSON.parse(localValue) as T;
+        const resolvedValue = isSensitiveKey(key)
+          ? await secureRetrieve(localValue)
+          : localValue;
+        const parsedValue = JSON.parse(resolvedValue) as T;
         console.log(`[TauriStore] Found in localStorage: ${key}`);
         return parsedValue;
       } catch (parseError) {
@@ -58,7 +64,6 @@ export async function getStoreValue<T>(key: string, defaultValue?: T): Promise<T
       }
     }
     
-    // 如果在 Tauri 环境中，尝试从 Tauri Store 获取
     if (isTauri()) {
       try {
         const { Store } = await import('@tauri-apps/plugin-store');
@@ -67,11 +72,12 @@ export async function getStoreValue<T>(key: string, defaultValue?: T): Promise<T
         
         if (value !== null && value !== undefined) {
           console.log(`[TauriStore] Found in Tauri Store: ${key}`);
-          // 同步到 localStorage 以便下次快速访问
           try {
-            localStorage.setItem(fullKey, JSON.stringify(value));
+            const syncValue = isSensitiveKey(key)
+              ? await secureStore(JSON.stringify(value))
+              : JSON.stringify(value);
+            localStorage.setItem(fullKey, syncValue);
           } catch (e) {
-            // 忽略 localStorage 写入错误
           }
           return value;
         }

@@ -2,6 +2,7 @@ import { POICacheService } from '../lib/db-services';
 import { offlineService } from './offlineService';
 import { getMapConfig } from '../lib/tauriStore';
 import { extractImagesFromPOI } from './imageService';
+import { httpFetch } from '../lib/httpClient';
 
 export interface POIQueryParams {
   keywords: string;
@@ -167,7 +168,7 @@ export class POIService {
         searchParams.append('types', params.types);
       }
 
-      const apiResponse = await fetch(`${this.baseUrl}/place/text?${searchParams}`);
+      const apiResponse = await httpFetch(`${this.baseUrl}/place/text?${searchParams}`);
       const data = await apiResponse.json();
 
       if (data.status !== '1') {
@@ -222,7 +223,7 @@ export class POIService {
         searchParams.append('types', params.types);
       }
 
-      const response = await fetch(`${this.baseUrl}/place/around?${searchParams}`);
+      const response = await httpFetch(`${this.baseUrl}/place/around?${searchParams}`);
       const data = await response.json();
 
       if (data.status !== '1') {

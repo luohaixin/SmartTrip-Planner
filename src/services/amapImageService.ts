@@ -1,3 +1,4 @@
+import { httpFetch } from '../lib/httpClient';
 // 高德地图API图片服务 - 优先从高德API获取景点图片
 // 建立景点唯一标识与图片资源的精准映射关系
 
@@ -99,7 +100,7 @@ export async function fetchImagesFromAmapAPI(
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 10000);
 
-    const response = await fetch(`${AMAP_CONFIG.photoUrl}?${params}`, {
+    const response = await httpFetch(`${AMAP_CONFIG.photoUrl}?${params}`, {
       method: 'GET',
       headers: {
         'Accept': 'application/json',

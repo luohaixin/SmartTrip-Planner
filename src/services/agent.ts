@@ -1,8 +1,11 @@
 import { createLLMService, LLMConfig } from './llm';
 import { createIntentParser, IntentParser, ParsedIntent } from './intentParser';
 import { createItineraryGenerator, ItineraryGenerator } from './itineraryGenerator';
+import { createItineraryOptimizer, ItineraryOptimizer } from './itineraryOptimizer';
 import { createChatService, ChatService, ChatMessage } from './chatService';
-import type { ItineraryPlan, UserPreferences, Itinerary } from '@/types/database';
+import { ItineraryDayService } from '@/lib/db-services';
+import { getNodeEmoji } from '@/lib/nodeTypeMaps';
+import type { ItineraryPlan, UserPreferences, Itinerary, ItineraryNode } from '@/types/database';
 
 export type AgentActionType =
   | 'parse_intent'
@@ -32,6 +35,7 @@ export interface AgentContext {
   llmConfig: LLMConfig;
   userPreferences?: UserPreferences | null;
   currentItinerary?: Itinerary | null;
+  currentItineraryDays?: { id: number; day_number: number; date: string; nodes: ItineraryNode[]; daily_budget: number }[] | null;
   messageHistory: ChatMessage[];
 }
 
@@ -42,12 +46,14 @@ export interface AgentContext {
 export class AIAgent {
   private intentParser: IntentParser;
   private itineraryGenerator: ItineraryGenerator;
+  private itineraryOptimizer: ItineraryOptimizer;
   private chatService: ChatService;
 
   constructor(llmConfig: LLMConfig) {
     const llmService = createLLMService(llmConfig);
     this.intentParser = createIntentParser(llmService);
     this.itineraryGenerator = createItineraryGenerator();
+    this.itineraryOptimizer = createItineraryOptimizer(llmService);
     this.chatService = createChatService(llmService);
   }
 
@@ -185,17 +191,49 @@ export class AIAgent {
             };
           }
 
+          const days = context.currentItineraryDays ?? await this.loadItineraryDays(context.currentItinerary.id);
+          if (!days || days.length === 0) {
+            const msg = '当前行程没有日程数据，请先完善行程后再进行优化。';
+            onChunk(msg, false);
+            return {
+              success: false,
+              action: { type: 'error' },
+              message: msg,
+            };
+          }
+
           onChunk('🔧 正在优化您的行程...\n\n', true);
 
-          // 这里需要获取行程的详细信息，简化处理
-          const optimizeMsg = '行程优化功能需要在行程详情页使用，您可以前往行程详情页进行调整。';
-          onChunk(optimizeMsg, false);
+          const optimizationRequest = intent.notes || userInput;
+          const optResult = await this.itineraryOptimizer.optimize({
+            itinerary: context.currentItinerary,
+            days,
+            optimizationRequest,
+            userPreferences: context.userPreferences,
+          });
 
-          return {
-            success: true,
-            action: { type: 'optimize_itinerary' },
-            message: optimizeMsg,
-          };
+          if (optResult.success && optResult.plan) {
+            const summary = this.formatOptimizeResult(optResult);
+            onChunk(summary, false);
+
+            return {
+              success: true,
+              action: { type: 'optimize_itinerary', payload: optResult.plan },
+              message: summary,
+              data: {
+                intent,
+                plan: optResult.plan,
+              },
+            };
+          } else {
+            const errorMsg = optResult.error || '行程优化失败';
+            onChunk(`❌ ${errorMsg}`, false);
+            return {
+              success: false,
+              action: { type: 'error', error: errorMsg },
+              message: errorMsg,
+            };
+          }
 
         case 'query_info':
         case 'chat':
@@ -266,23 +304,53 @@ export class AIAgent {
    * 处理优化行程请求
    */
   private async handleOptimizeItinerary(
-    _intent: ParsedIntent,
-    _userInput: string,
+    intent: ParsedIntent,
+    userInput: string,
     context: AgentContext
   ): Promise<AgentResult> {
     if (!context.currentItinerary) {
       return {
         success: false,
         action: { type: 'error' },
-        message: '您还没有选择要优化的行程，请先创建一个行程或从行程列表中选择一个。',
+        message: '您还没有选择要优化的行程。请先创建一个行程，或在行程详情页中选择需要优化的行程。',
       };
     }
 
-    // 简化处理，提示用户去详情页操作
+    const days = context.currentItineraryDays ?? await this.loadItineraryDays(context.currentItinerary.id);
+    if (!days || days.length === 0) {
+      return {
+        success: false,
+        action: { type: 'error' },
+        message: '当前行程没有日程数据，请先完善行程后再进行优化。',
+      };
+    }
+
+    const optimizationRequest = intent.notes || userInput;
+
+    const result = await this.itineraryOptimizer.optimize({
+      itinerary: context.currentItinerary,
+      days,
+      optimizationRequest,
+      userPreferences: context.userPreferences,
+    });
+
+    if (result.success && result.plan) {
+      const summary = this.formatOptimizeResult(result);
+      return {
+        success: true,
+        action: { type: 'optimize_itinerary', payload: result.plan },
+        message: summary,
+        data: {
+          intent,
+          plan: result.plan,
+        },
+      };
+    }
+
     return {
-      success: true,
-      action: { type: 'optimize_itinerary' },
-      message: '行程优化功能需要在行程详情页使用。您可以告诉我您想调整什么，我会为您提供建议。',
+      success: false,
+      action: { type: 'error' },
+      message: result.error || '行程优化失败，请重试',
     };
   }
 
@@ -333,7 +401,7 @@ export class AIAgent {
       lines.push(`📅 第 ${day.day} 天 (${day.date}) - ${day.theme}`);
 
       day.nodes.forEach((node) => {
-        const emoji = this.getNodeEmoji(node.type);
+        const emoji = getNodeEmoji(node.type);
         lines.push(`  ${emoji} ${node.start_time} - ${node.end_time} ${node.name}`);
       });
 
@@ -348,16 +416,59 @@ export class AIAgent {
     return lines.join('\n');
   }
 
-  private getNodeEmoji(type: string): string {
-    const emojiMap: Record<string, string> = {
-      transport: '🚗',
-      attraction: '🏛️',
-      dining: '🍽️',
-      hotel: '🏨',
-      activity: '🎯',
-      free_time: '☕',
-    };
-    return emojiMap[type] || '📍';
+  private async loadItineraryDays(itineraryId: number): Promise<{ id: number; day_number: number; date: string; nodes: ItineraryNode[]; daily_budget: number }[]> {
+    try {
+      const days = await ItineraryDayService.getByItineraryId(itineraryId);
+      return days.map((d) => ({
+        id: d.id,
+        day_number: d.day_number,
+        date: d.date,
+        nodes: ItineraryDayService.parseNodes(d),
+        daily_budget: d.daily_budget,
+      }));
+    } catch (error) {
+      console.error('[AIAgent] 加载行程天数失败:', error);
+      return [];
+    }
+  }
+
+  private formatOptimizeResult(result: { changes?: string[]; reasoning?: string; plan?: ItineraryPlan }): string {
+    const lines: string[] = [];
+    lines.push('🔧 行程优化完成！\n');
+
+    if (result.reasoning) {
+      lines.push(`💡 ${result.reasoning}\n`);
+    }
+
+    if (result.changes && result.changes.length > 0) {
+      lines.push('📋 主要改动：');
+      result.changes.forEach((change) => {
+        lines.push(`  ✨ ${change}`);
+      });
+      lines.push('');
+    }
+
+    if (result.plan) {
+      const plan = result.plan;
+      lines.push(`🎯 ${plan.summary}`);
+      lines.push('');
+
+      plan.days.forEach((day) => {
+        lines.push(`📅 第 ${day.day} 天 (${day.date}) - ${day.theme}`);
+        day.nodes.forEach((node) => {
+          const emoji = getNodeEmoji(node.type);
+          lines.push(`  ${emoji} ${node.start_time} - ${node.end_time} ${node.name}`);
+        });
+        lines.push(`  💰 当日预算: ${day.daily_budget} CNY`);
+        lines.push('');
+      });
+
+      lines.push(`💵 总预算: ${plan.total_budget} CNY`);
+      lines.push('');
+    }
+
+    lines.push('您可以保存此优化后的行程，或告诉我需要进一步调整的地方。');
+    return lines.join('\n');
   }
 }
 

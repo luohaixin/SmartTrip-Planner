@@ -1,12 +1,19 @@
 // 统一的存储接口，使用 localStorage 作为可靠存储
 
+import { isSensitiveKey, secureStore, secureRetrieve } from './crypto';
+
 const STORAGE_KEY_PREFIX = 'smarttrip_';
 
 // 简单的 localStorage 存储实现
 class LocalStorageBackend {
   async get(key: string): Promise<string | null> {
     try {
-      return localStorage.getItem(STORAGE_KEY_PREFIX + key);
+      const raw = localStorage.getItem(STORAGE_KEY_PREFIX + key);
+      if (raw === null) return null;
+      if (isSensitiveKey(key)) {
+        return secureRetrieve(raw);
+      }
+      return raw;
     } catch {
       return null;
     }
@@ -14,7 +21,10 @@ class LocalStorageBackend {
 
   async set(key: string, value: string): Promise<void> {
     try {
-      localStorage.setItem(STORAGE_KEY_PREFIX + key, value);
+      const storedValue = isSensitiveKey(key)
+        ? await secureStore(value)
+        : value;
+      localStorage.setItem(STORAGE_KEY_PREFIX + key, storedValue);
     } catch (e) {
       console.error('localStorage set failed:', e);
     }

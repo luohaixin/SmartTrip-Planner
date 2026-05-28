@@ -1,5 +1,6 @@
 import { LLMService } from './llm';
 import { ITINERARY_OPTIMIZE_PROMPT, fillPrompt } from './prompts';
+import { getNodeTypeLabel } from '@/lib/nodeTypeMaps';
 import type { ItineraryPlan, UserPreferences, Itinerary, ItineraryNode } from '@/types/database';
 
 export interface OptimizeRequest {
@@ -104,15 +105,7 @@ export class ItineraryOptimizer {
   }
 
   private getNodeTypeLabel(type: string): string {
-    const typeMap: Record<string, string> = {
-      transport: '交通',
-      attraction: '景点',
-      dining: '餐饮',
-      hotel: '住宿',
-      activity: '活动',
-      free_time: '自由时间',
-    };
-    return typeMap[type] || type;
+    return getNodeTypeLabel(type);
   }
 
   private buildPreferencesStr(userPreferences: UserPreferences | null | undefined): string {

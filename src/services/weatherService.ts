@@ -1,6 +1,7 @@
 import { AppConfigService } from '../lib/db-services';
 import { offlineService } from './offlineService';
 import { mapService } from './mapService';
+import { httpFetch } from '../lib/httpClient';
 
 export interface WeatherQueryParams {
   location: string;
@@ -160,6 +161,32 @@ function getWeatherDescription(code: string): { description: string; icon: strin
   return WEATHER_CODE_MAP[code] || { description: '未知', icon: '❓' };
 }
 
+function formatError(err: unknown): string {
+  if (err instanceof Error) {
+    return `${err.name}: ${err.message}`;
+  }
+  if (typeof err === 'object' && err !== null) {
+    try {
+      return JSON.stringify(err);
+    } catch {
+      return String(err);
+    }
+  }
+  return String(err);
+}
+
+function isValidOpenMeteoResponse(data: Record<string, unknown>): boolean {
+  return !!(
+    data &&
+    data.current &&
+    typeof data.current === 'object' &&
+    data.daily &&
+    typeof data.daily === 'object' &&
+    data.hourly &&
+    typeof data.hourly === 'object'
+  );
+}
+
 export class WeatherService {
   private provider: WeatherProvider = 'openmeteo';
   private apiKey: string = '';
@@ -215,7 +242,7 @@ export class WeatherService {
     const cityWithoutSuffix = searchCity.replace(/市$/, '');
     if (CITY_COORDINATES[cityWithoutSuffix]) {
       console.log('[WeatherService] Found coordinates in city map (without suffix) for:', cityWithoutSuffix);
-     return CITY_COORDINATES[cityWithoutSuffix];    
+      return CITY_COORDINATES[cityWithoutSuffix];
     }
 
     for (const [cityName, coords] of Object.entries(CITY_COORDINATES)) {
@@ -227,11 +254,11 @@ export class WeatherService {
 
     try {
       console.log('[WeatherService] Trying Nominatim geocoding for:', searchCity);
-      const response = await fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(searchCity)}&limit=1`);
+      const response = await httpFetch(`https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(searchCity)}&limit=1`);
       const data = await response.json();
       if (data && data.length > 0) {
         const lat = parseFloat(data[0].lat);
-     const lng = parseFloat(data[0].lon);
+        const lng = parseFloat(data[0].lon);
         console.log('[WeatherService] Got coordinates from Nominatim:', { lat, lng });
         return { lat, lng };
       }
@@ -273,9 +300,12 @@ export class WeatherService {
   }
 
   private async getOpenMeteoWeather(params: WeatherQueryParams): Promise<WeatherData> {
+    const abortController = new AbortController();
+    const timeoutId = setTimeout(() => abortController.abort(), 10000);
+
     try {
       const days = params.days || 7;
-      let lat = 39.9042; // 默认北京坐标
+      let lat = 39.9042;
       let lng = 116.4074;
       let coordsFound = false;
 
@@ -289,7 +319,7 @@ export class WeatherService {
           coordsFound = true;
         }
       } catch (geoError) {
-        console.warn('[WeatherService] mapService geocode failed, trying fallback:', geoError);
+        console.warn('[WeatherService] mapService geocode failed, trying fallback:', formatError(geoError));
       }
 
       if (!coordsFound) {
@@ -303,13 +333,26 @@ export class WeatherService {
       }
 
       if (!coordsFound || lat === undefined || lng === undefined) {
-        throw new Error('无法获取坐标');
+        throw new Error('无法获取坐标: ' + (params.city || params.location));
       }
 
-      const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lng}&current=temperature_2m,relative_humidity_2m,apparent_temperature,pressure_msl,wind_speed_10m,wind_direction_10m,weather_code,visibility&hourly=temperature_2m,weather_code,precipitation_probability&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,precipitation_probability_max,wind_speed_10m_max&timezone=auto&forecast_days=${days}`;
+      const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lng}&current=temperature_2m,relative_humidity_2m,apparent_temperature,pressure_msl,wind_speed_10m,wind_direction_10m,weather_code&hourly=temperature_2m,weather_code,precipitation_probability&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,precipitation_probability_max,wind_speed_10m_max&timezone=auto&forecast_days=${days}`;
 
-      const response = await fetch(url);
+      console.log('[WeatherService] Fetching Open-Meteo:', url.substring(0, 120) + '...');
+
+      const response = await httpFetch(url, { signal: abortController.signal });
+
+      if (!response.ok) {
+        const errorText = await response.text().catch(() => '无法读取响应');
+        throw new Error(`HTTP ${response.status}: ${response.statusText} — ${errorText.substring(0, 200)}`);
+      }
+
       const data = await response.json();
+
+      if (!isValidOpenMeteoResponse(data)) {
+        console.error('[WeatherService] 响应数据不完整:', JSON.stringify(data).substring(0, 500));
+        throw new Error('Open-Meteo 响应数据结构异常，缺少 current/daily/hourly 字段');
+      }
 
       if (data.error) {
         throw new Error(data.reason || '获取天气失败');
@@ -320,20 +363,20 @@ export class WeatherService {
         location: {
           name: params.city || params.location || '未知地点',
           country: '',
-          latitude: data.latitude,
-          longitude: data.longitude,
-          timezone: data.timezone,
+          latitude: data.latitude ?? lat,
+          longitude: data.longitude ?? lng,
+          timezone: data.timezone ?? 'Asia/Shanghai',
         },
         current: {
-          temperature: data.current.temperature_2m,
-          feels_like: data.current.apparent_temperature,
-          humidity: data.current.relative_humidity_2m,
-          pressure: data.current.pressure_msl,
-          wind_speed: data.current.wind_speed_10m,
-          wind_direction: this.getWindDirection(data.current.wind_direction_10m),
-          weather_code: String(data.current.weather_code),
+          temperature: data.current.temperature_2m ?? 0,
+          feels_like: data.current.apparent_temperature ?? 0,
+          humidity: data.current.relative_humidity_2m ?? 0,
+          pressure: data.current.pressure_msl ?? 0,
+          wind_speed: data.current.wind_speed_10m ?? 0,
+          wind_direction: this.getWindDirection(data.current.wind_direction_10m ?? 0),
+          weather_code: String(data.current.weather_code ?? '0'),
           weather_description: currentWeather.description,
-          visibility: data.current.visibility / 1000,
+          visibility: 10,
           uv_index: 0,
           icon: currentWeather.icon,
         },
@@ -342,14 +385,14 @@ export class WeatherService {
           return {
             date,
             day_of_week: this.getDayOfWeek(date),
-            high_temp: data.daily.temperature_2m_max[index],
-            low_temp: data.daily.temperature_2m_min[index],
-            weather_code: String(data.daily.weather_code[index]),
+            high_temp: data.daily.temperature_2m_max[index] ?? 0,
+            low_temp: data.daily.temperature_2m_min[index] ?? 0,
+            weather_code: String(data.daily.weather_code[index] ?? '0'),
             weather_description: dailyWeather.description,
             humidity: 0,
-            wind_speed: data.daily.wind_speed_10m_max[index],
+            wind_speed: data.daily.wind_speed_10m_max[index] ?? 0,
             wind_direction: '',
-            precipitation_probability: data.daily.precipitation_probability_max[index],
+            precipitation_probability: data.daily.precipitation_probability_max[index] ?? 0,
             sunrise: data.daily.sunrise[index]?.split('T')[1] || '06:00',
             sunset: data.daily.sunset[index]?.split('T')[1] || '18:00',
             icon: dailyWeather.icon,
@@ -359,10 +402,10 @@ export class WeatherService {
           const hourlyWeather = getWeatherDescription(String(data.hourly.weather_code[index]));
           return {
             time: time.split('T')[1],
-            temperature: data.hourly.temperature_2m[index],
-            weather_code: String(data.hourly.weather_code[index]),
+            temperature: data.hourly.temperature_2m[index] ?? 0,
+            weather_code: String(data.hourly.weather_code[index] ?? '0'),
             weather_description: hourlyWeather.description,
-            precipitation_probability: data.hourly.precipitation_probability[index],
+            precipitation_probability: data.hourly.precipitation_probability[index] ?? 0,
             icon: hourlyWeather.icon,
           };
         }),
@@ -374,23 +417,45 @@ export class WeatherService {
       offlineService.cacheData(`weather_${this.provider}_${params.location}`, 'weather', weatherData, 30);
       return weatherData;
     } catch (error) {
-      console.error('Open-Meteo 天气获取失败:', error);
+      const errorDetail = formatError(error);
+      console.error('[WeatherService] Open-Meteo 天气获取失败:', errorDetail, error);
+
+      if (error instanceof DOMException && error.name === 'AbortError') {
+        console.error('[WeatherService] 请求超时（30秒）');
+      }
+
       const cacheKey = `weather_${this.provider}_${params.location}`;
       const offlineCached = offlineService.getCachedData<WeatherData>(cacheKey);
-      if (offlineCached) return offlineCached;
+      if (offlineCached) {
+        console.log('[WeatherService] 使用离线缓存数据');
+        return offlineCached;
+      }
       return this.getMockWeather(params);
+    } finally {
+      clearTimeout(timeoutId);
     }
   }
 
   private async getSeniverseWeather(params: WeatherQueryParams): Promise<WeatherData> {
     if (!this.apiKey) {
+      console.warn('[WeatherService] 心知天气 API Key 未配置，使用 Mock 数据');
       return this.getMockWeather(params);
     }
 
-    try {
-      const url = `https://api.seniverse.com/v3/weather/daily.json?key=${this.apiKey}&location=${params.location}&language=zh-Hans&unit=c&start=0&days=${params.days || 7}`;
+    const abortController = new AbortController();
+    const timeoutId = setTimeout(() => abortController.abort(), 15000);
 
-      const response = await fetch(url);
+    try {
+      const url = `https://api.seniverse.com/v3/weather/daily.json?key=${this.apiKey}&location=${encodeURIComponent(params.location)}&language=zh-Hans&unit=c&start=0&days=${params.days || 7}`;
+
+      console.log('[WeatherService] Fetching Seniverse...');
+
+      const response = await httpFetch(url, { signal: abortController.signal });
+
+      if (!response.ok) {
+        const errorText = await response.text().catch(() => '无法读取响应');
+        throw new Error(`HTTP ${response.status}: ${errorText.substring(0, 200)}`);
+      }
       const data = await response.json();
 
       if (data.status !== 'OK') {
@@ -445,20 +510,33 @@ export class WeatherService {
       this.setCachedData(params.location, weatherData);
       return weatherData;
     } catch (error) {
-      console.error('心知天气获取失败:', error);
+      console.error('[WeatherService] 心知天气获取失败:', formatError(error), error);
       return this.getMockWeather(params);
+    } finally {
+      clearTimeout(timeoutId);
     }
   }
 
   private async getOpenWeatherMapWeather(params: WeatherQueryParams): Promise<WeatherData> {
     if (!this.apiKey) {
+      console.warn('[WeatherService] OpenWeatherMap API Key 未配置，使用 Mock 数据');
       return this.getMockWeather(params);
     }
 
-    try {
-      const url = `https://api.openweathermap.org/data/2.5/forecast?q=${params.location}&appid=${this.apiKey}&units=metric&lang=zh_cn`;
+    const abortController = new AbortController();
+    const timeoutId = setTimeout(() => abortController.abort(), 15000);
 
-      const response = await fetch(url);
+    try {
+      const url = `https://api.openweathermap.org/data/2.5/forecast?q=${encodeURIComponent(params.location)}&appid=${this.apiKey}&units=metric&lang=zh_cn`;
+
+      console.log('[WeatherService] Fetching OpenWeatherMap...');
+
+      const response = await httpFetch(url, { signal: abortController.signal });
+
+      if (!response.ok) {
+        const errorText = await response.text().catch(() => '无法读取响应');
+        throw new Error(`HTTP ${response.status}: ${errorText.substring(0, 200)}`);
+      }
       const data = await response.json();
 
       if (data.cod !== '200') {
@@ -503,16 +581,36 @@ export class WeatherService {
       this.setCachedData(params.location, weatherData);
       return weatherData;
     } catch (error) {
-      console.error('OpenWeatherMap 天气获取失败:', error);
+      console.error('[WeatherService] OpenWeatherMap 天气获取失败:', formatError(error), error);
       return this.getMockWeather(params);
+    } finally {
+      clearTimeout(timeoutId);
     }
   }
 
-  async getAirQuality(_city: string): Promise<AirQuality | null> {
+  async getAirQuality(location: string): Promise<AirQuality | null> {
     try {
-      const url = `https://air-quality-api.open-meteo.com/v1/air-quality?latitude=0&longitude=0&current=us_aqi,pm10,pm2_5,carbon_monoxide,nitrogen_dioxide,sulphur_dioxide,ozone&timezone=auto`;
+      let lat = 39.9042;
+      let lng = 116.4074;
 
-      const response = await fetch(url);
+      try {
+        await mapService.init();
+        const geocodeResults = await mapService.geocode(location);
+        if (geocodeResults && geocodeResults.length > 0) {
+          lat = geocodeResults[0].location.lat;
+          lng = geocodeResults[0].location.lng;
+        }
+      } catch (geoError) {
+        const fallbackCoords = await this.getFallbackCoordinates(location);
+        if (fallbackCoords) {
+          lat = fallbackCoords.lat;
+          lng = fallbackCoords.lng;
+        }
+      }
+
+      const url = `https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${lat}&longitude=${lng}&current=european_aqi,us_aqi,pm10,pm2_5,carbon_monoxide,nitrogen_dioxide,sulphur_dioxide,ozone&timezone=auto`;
+
+      const response = await httpFetch(url);
       const data = await response.json();
 
       if (data.error) {

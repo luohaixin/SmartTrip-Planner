@@ -13,10 +13,6 @@ import {
   MapPin,
   Calendar,
   ArrowLeft,
-  Navigation,
-  Utensils,
-  Hotel,
-  Camera,
   AlertCircle,
   Clock,
   Play,
@@ -28,27 +24,13 @@ import {
 } from "lucide-react";
 import { ItineraryService } from "@/lib/db-services";
 import type { Itinerary, TripExecutionStatus } from "@/types/database";
+import { NODE_TYPE_ICONS, NODE_TYPE_LABELS } from "@/lib/nodeTypeMaps";
 import { useTripExecution } from "@/hooks/useTripExecution";
 import { Toast, useToast } from "@/components/ui/toast";
 import { formatDate, formatCurrency } from "@/lib/utils";
 
-const nodeTypeIcons = {
-  transport: Navigation,
-  attraction: Camera,
-  dining: Utensils,
-  hotel: Hotel,
-  activity: MapPin,
-  free_time: Clock,
-};
-
-const nodeTypeLabels = {
-  transport: "交通",
-  attraction: "景点",
-  dining: "餐饮",
-  hotel: "住宿",
-  activity: "活动",
-  free_time: "自由活动",
-};
+const nodeTypeIcons = NODE_TYPE_ICONS;
+const nodeTypeLabels = NODE_TYPE_LABELS;
 
 const statusConfig: Record<TripExecutionStatus, { label: string; color: string; icon: React.ElementType }> = {
   not_started: { label: "未开始", color: "bg-gray-500", icon: Flag },

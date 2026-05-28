@@ -1,5 +1,6 @@
 import type { Itinerary, ItineraryDay, ItineraryNode } from '@/types/database';
 import { formatDate, formatCurrency, getDaysDiff } from '@/lib/utils';
+import { getNodeTypeLabel, NODE_EMOJI_MAP } from '@/lib/nodeTypeMaps';
 
 export interface PDFExportOptions {
   includeHeader?: boolean;
@@ -481,27 +482,11 @@ body {
   }
 
   private getNodeTypeLabel(type: string): string {
-    const typeMap: Record<string, string> = {
-      transport: '交通',
-      attraction: '景点',
-      dining: '餐饮',
-      hotel: '住宿',
-      activity: '活动',
-      free_time: '自由活动',
-    };
-    return typeMap[type] || type;
+    return getNodeTypeLabel(type);
   }
 
   private getNodeIcon(type: string): string {
-    const iconMap: Record<string, string> = {
-      transport: '🚗',
-      attraction: '📸',
-      dining: '🍽️',
-      hotel: '🏨',
-      activity: '📍',
-      free_time: '⏰',
-    };
-    return iconMap[type] || '📌';
+    return NODE_EMOJI_MAP[type] || '📌';
   }
 
   private sanitizeFilename(name: string): string {

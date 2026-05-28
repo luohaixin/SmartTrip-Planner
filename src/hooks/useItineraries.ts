@@ -1,46 +1,44 @@
 import { useState, useEffect, useCallback } from 'react';
 import {
-  getAllItineraries,
-  getItinerary,
-  createItinerary,
-  updateItinerary,
-  deleteItinerary,
-  addActivity,
-  deleteActivity,
-  Itinerary,
-  Activity,
-} from '@/lib/itineraries';
+  ItineraryService,
+  ItineraryDayService,
+} from '@/lib/db-services';
+import type { Itinerary, ItineraryDay } from '@/types/database';
 
-// 所有行程列表 Hook
 export function useItineraries() {
   const [itineraries, setItineraries] = useState<Itinerary[]>([]);
   const [loading, setLoading] = useState(true);
 
   const loadItineraries = useCallback(async () => {
     setLoading(true);
-    const data = await getAllItineraries();
-    setItineraries(data);
-    setLoading(false);
+    try {
+      const data = await ItineraryService.getAll();
+      setItineraries(data);
+    } catch (error) {
+      console.error('[useItineraries] 加载行程列表失败:', error);
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
   useEffect(() => {
     loadItineraries();
   }, [loadItineraries]);
 
-  const create = useCallback(async (itinerary: Omit<Itinerary, 'id' | 'createdAt' | 'updatedAt'>) => {
-    await createItinerary(itinerary);
+  const create = useCallback(async (data: Omit<Itinerary, 'id' | 'created_at' | 'updated_at'>) => {
+    const id = await ItineraryService.create(data);
     await loadItineraries();
+    return id;
   }, [loadItineraries]);
 
   const remove = useCallback(async (id: number) => {
-    await deleteItinerary(id);
+    await ItineraryService.delete(id);
     await loadItineraries();
   }, [loadItineraries]);
 
   return { itineraries, loading, refresh: loadItineraries, create, remove };
 }
 
-// 单个行程 Hook
 export function useItinerary(id: number | null) {
   const [itinerary, setItinerary] = useState<Itinerary | null>(null);
   const [loading, setLoading] = useState(true);
@@ -52,34 +50,53 @@ export function useItinerary(id: number | null) {
       return;
     }
     setLoading(true);
-    const data = await getItinerary(id);
-    setItinerary(data);
-    setLoading(false);
+    try {
+      const data = await ItineraryService.getById(id);
+      setItinerary(data);
+    } catch (error) {
+      console.error('[useItinerary] 加载行程失败:', error);
+    } finally {
+      setLoading(false);
+    }
   }, [id]);
 
   useEffect(() => {
     loadItinerary();
   }, [loadItinerary]);
 
-  const update = useCallback(async (updates: Partial<Itinerary>) => {
+  const update = useCallback(async (updates: Partial<Omit<Itinerary, 'id' | 'created_at'>>) => {
     if (!id) return;
-    await updateItinerary(id, updates);
+    await ItineraryService.update(id, updates);
     await loadItinerary();
   }, [id, loadItinerary]);
 
   return { itinerary, loading, refresh: loadItinerary, update };
 }
 
-// 活动管理 Hook
-export function useActivities(dayId: number | null) {
-  const add = useCallback(async (activity: Activity) => {
-    if (!dayId) return;
-    await addActivity(dayId, activity);
-  }, [dayId]);
+export function useItineraryDays(itineraryId: number | null) {
+  const [days, setDays] = useState<ItineraryDay[]>([]);
+  const [loading, setLoading] = useState(true);
 
-  const remove = useCallback(async (activityId: number) => {
-    await deleteActivity(activityId);
-  }, []);
+  const loadDays = useCallback(async () => {
+    if (!itineraryId) {
+      setDays([]);
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    try {
+      const data = await ItineraryDayService.getByItineraryId(itineraryId);
+      setDays(data);
+    } catch (error) {
+      console.error('[useItineraryDays] 加载天数失败:', error);
+    } finally {
+      setLoading(false);
+    }
+  }, [itineraryId]);
 
-  return { add, remove };
+  useEffect(() => {
+    loadDays();
+  }, [loadDays]);
+
+  return { days, loading, refresh: loadDays };
 }
