@@ -945,7 +945,7 @@ export class MapService {
         params.append('waypoints', waypointsStr);
       }
 
-      const response = await fetch(`${this.baseUrl}/direction/driving?${params}`);
+      const response = await httpFetch(`${this.baseUrl}/direction/driving?${params}`);
       const data = await response.json();
 
       if (data.status !== '1' || !data.route) {
@@ -976,7 +976,7 @@ export class MapService {
         destination: `${destination.lng},${destination.lat}`,
       });
 
-      const response = await fetch(`${this.baseUrl}/direction/walking?${params}`);
+      const response = await httpFetch(`${this.baseUrl}/direction/walking?${params}`);
       const data = await response.json();
 
       if (data.status !== '1' || !data.route) {
@@ -1012,7 +1012,7 @@ export class MapService {
         extensions: 'all',
       });
 
-      const response = await fetch(`${this.baseUrl}/direction/transit/integrated?${params}`);
+      const response = await httpFetch(`${this.baseUrl}/direction/transit/integrated?${params}`);
       const data = await response.json();
 
       if (data.status !== '1' || !data.route) {
@@ -1047,7 +1047,7 @@ export class MapService {
         type: type === 'driving' ? '1' : type === 'transit' ? '2' : '3',
       });
 
-      const response = await fetch(`${this.baseUrl}/distance?${params}`);
+      const response = await httpFetch(`${this.baseUrl}/distance?${params}`);
       const data = await response.json();
 
       if (data.status !== '1' || !data.results) {

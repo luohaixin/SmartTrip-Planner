@@ -67,6 +67,17 @@ export const ITINERARY_GENERATE_PROMPT = `你是一位资深的旅行规划师�
   "summary": "行程概述（50字以内）",
   "destination": "目的地",
   "total_budget": 总预算估算,
+  "segments": [
+    {
+      "city": "城市名",
+      "start_date": "YYYY-MM-DD",
+      "end_date": "YYYY-MM-DD",
+      "transport": "抵达或前往下一城市的交通方式",
+      "hotel": "住宿建议",
+      "day_numbers": [1, 2],
+      "notes": "该城市段落提示"
+    }
+  ],
   "days": [
     {
       "day": 1,

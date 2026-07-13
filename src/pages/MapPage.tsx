@@ -35,9 +35,11 @@ import {
   Star,
   DollarSign,
   Tag,
-  Info
+  Info,
+  Heart
 } from "lucide-react";
 import { mapService, poiService } from "@/services";
+import { FavoritePOIService } from "@/lib/db-services";
 import type {
   LocationInfo,
   RouteResult,
@@ -108,6 +110,7 @@ export default function MapPage() {
   const [poiDetail, setPoiDetail] = useState<POIResult | null>(null);
   const [nearbyPois, setNearbyPois] = useState<POIResult[]>([]);
   const [detailLoading, setDetailLoading] = useState(false);
+  const [favoritePoiIds, setFavoritePoiIds] = useState<Set<string>>(new Set());
 
   const [serviceStatus, setServiceStatus] = useState({
     mapInitialized: false,
@@ -132,7 +135,22 @@ export default function MapPage() {
 
   useEffect(() => {
     initServices();
+    loadFavoritePoiIds();
   }, [initServices]);
+
+  const loadFavoritePoiIds = async () => {
+    const rows = await FavoritePOIService.getAll();
+    setFavoritePoiIds(new Set(rows.map((row) => row.poi_id)));
+  };
+
+  const toggleFavoritePOI = async (poi: POIResult) => {
+    if (favoritePoiIds.has(poi.id)) {
+      await FavoritePOIService.deleteByPoiId(poi.id);
+    } else {
+      await FavoritePOIService.upsertFromPOI(poi);
+    }
+    await loadFavoritePoiIds();
+  };
 
   useEffect(() => {
     if (watchLocation) {
@@ -804,7 +822,21 @@ export default function MapPage() {
                               className="w-full aspect-video object-cover rounded mb-3"
                             />
                           )}
-                          <h4 className="font-medium">{poi.name}</h4>
+                          <div className="flex items-start justify-between gap-2">
+                            <h4 className="font-medium">{poi.name}</h4>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="h-8 w-8 shrink-0 p-0"
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                toggleFavoritePOI(poi);
+                              }}
+                              title={favoritePoiIds.has(poi.id) ? "取消收藏" : "收藏"}
+                            >
+                              <Heart className={`h-4 w-4 ${favoritePoiIds.has(poi.id) ? "fill-current text-red-500" : ""}`} />
+                            </Button>
+                          </div>
                           <p 
                             className="text-sm text-muted-foreground mt-1 flex items-center gap-1 cursor-pointer hover:text-primary transition-colors"
                             onClick={() => poi.location && window.open(`https://maps.google.com/maps?q=${poi.location.lat},${poi.location.lng}`, '_blank')}

@@ -36,8 +36,8 @@ export const useAppStore = create<AppState>()(
       // LLM Config
       llmConfig: {
         apiKey: "",
-        model: "moonshot-v1-8k",
-        baseUrl: "https://api.moonshot.cn",
+        model: "deepseek-v4-flash",
+        baseUrl: "https://api.deepseek.com",
       },
       setLLMConfig: (config) =>
         set((state) => ({

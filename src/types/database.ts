@@ -21,6 +21,7 @@ export interface Itinerary {
   total_budget: number;
   actual_cost: number;
   status: 'draft' | 'confirmed' | 'completed';
+  segments?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -44,12 +45,57 @@ export interface POICache {
   cached_at: string;
 }
 
+export interface FavoritePOI {
+  id: number;
+  poi_id: string;
+  name: string;
+  poi_type: string;
+  address: string;
+  location: string;
+  data: string;
+  created_at: string;
+}
+
+export interface PackingItem {
+  id: number;
+  itinerary_id: number;
+  text: string;
+  category: string;
+  checked: boolean | number;
+  source: 'auto' | 'manual';
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Expense {
+  id: number;
+  itinerary_id: number;
+  day_id: number | null;
+  node_index: number | null;
+  category: string;
+  amount: number;
+  note: string;
+  payment_method: string;
+  spent_at: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface OfflineItineraryCache {
+  id: number;
+  itinerary_id: number;
+  snapshot: string;
+  cached_at: string;
+  updated_at: string;
+}
+
 export interface ChatSession {
   id: number;
   session_type: string;
   content: string;
   metadata: string;
   created_at: string;
+  updated_at?: string;
 }
 
 export interface AppConfig {
@@ -67,9 +113,53 @@ export type ItineraryNode = {
   duration: number;
   budget: number;
   location?: { lat: number; lng: number };
+  address?: string;
   notes?: string;
   booking_url?: string;
+  reservation?: {
+    order_no?: string;
+    reserved_at?: string;
+    qr_image?: string;
+    notes?: string;
+  };
+  review?: {
+    completed?: boolean;
+    notes?: string;
+    photo_placeholders?: string[];
+  };
   completed?: boolean;
+};
+
+export type ItinerarySegment = {
+  city: string;
+  start_date: string;
+  end_date: string;
+  transport?: string;
+  hotel?: string;
+  day_numbers: number[];
+  notes?: string;
+};
+
+export type OfflineItinerarySnapshot = {
+  itineraryId: number;
+  title: string;
+  destination: string;
+  cachedAt: string;
+  summary: string;
+  segments: ItinerarySegment[];
+  days: Array<{
+    day_number: number;
+    date: string;
+    route_text: string;
+    places: Array<{
+      name: string;
+      type: ItineraryNode['type'];
+      address?: string;
+      location?: { lat: number; lng: number };
+      time: string;
+      notes?: string;
+    }>;
+  }>;
 };
 
 export type TripExecutionStatus = 'not_started' | 'in_progress' | 'paused' | 'completed';
@@ -112,4 +202,5 @@ export type ItineraryPlan = {
   alternatives?: string[];
   general_tips?: string[];
   packing_list?: string[];
+  segments?: ItinerarySegment[];
 };

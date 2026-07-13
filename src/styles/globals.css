@@ -27,25 +27,25 @@
 }
 
 :root {
-  --background: 0 0% 100%;
-  --foreground: 222.2 84% 4.9%;
+  --background: 199 88% 96%;
+  --foreground: 222 62% 9%;
   --card: 0 0% 100%;
   --card-foreground: 222.2 84% 4.9%;
   --popover: 0 0% 100%;
   --popover-foreground: 222.2 84% 4.9%;
-  --primary: 221.2 83.2% 53.3%;
+  --primary: 214 92% 52%;
   --primary-foreground: 210 40% 98%;
-  --secondary: 210 40% 96.1%;
+  --secondary: 199 80% 94%;
   --secondary-foreground: 222.2 47.4% 11.2%;
-  --muted: 210 40% 96.1%;
-  --muted-foreground: 215.4 16.3% 46.9%;
-  --accent: 210 40% 96.1%;
-  --accent-foreground: 222.2 47.4% 11.2%;
+  --muted: 200 55% 93%;
+  --muted-foreground: 213 18% 42%;
+  --accent: 188 78% 91%;
+  --accent-foreground: 215 82% 24%;
   --destructive: 0 84.2% 60.2%;
   --destructive-foreground: 210 40% 98%;
-  --border: 214.3 31.8% 91.4%;
-  --input: 214.3 31.8% 91.4%;
-  --ring: 221.2 83.2% 53.3%;
+  --border: 202 47% 86%;
+  --input: 202 47% 86%;
+  --ring: 207 94% 58%;
   --radius: 0.5rem;
 }
 
@@ -82,12 +82,249 @@ html {
 }
 
 body {
-  background-color: hsl(var(--background));
+  background:
+    radial-gradient(circle at 72% 8%, rgba(255, 255, 255, 0.9), transparent 24rem),
+    linear-gradient(180deg, #dff3ff 0%, #f4fbff 42%, #eef9f4 100%);
   color: hsl(var(--foreground));
   font-feature-settings: "rlig" 1, "calt" 1;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   overscroll-behavior: none;
+}
+
+.app-shell-bg {
+  background:
+    radial-gradient(circle at 82% 12%, rgba(255, 255, 255, 0.95), transparent 18rem),
+    linear-gradient(180deg, rgba(219, 243, 255, 0.96) 0%, rgba(247, 252, 255, 0.92) 44%, rgba(236, 249, 242, 0.96) 100%);
+}
+
+.glass-panel {
+  background: rgba(255, 255, 255, 0.68);
+  border: 1px solid rgba(255, 255, 255, 0.82);
+  box-shadow: 0 20px 55px -24px rgba(35, 86, 140, 0.35);
+  backdrop-filter: blur(20px);
+}
+
+.sky-card {
+  background: rgba(255, 255, 255, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.88);
+  box-shadow: 0 18px 48px -26px rgba(24, 91, 150, 0.35);
+  backdrop-filter: blur(18px);
+}
+
+.sky-button {
+  background: linear-gradient(135deg, #1d66f5 0%, #07b8dc 100%);
+  color: white;
+  box-shadow: 0 16px 30px -18px rgba(20, 93, 190, 0.75);
+}
+
+.sky-button:hover {
+  background: linear-gradient(135deg, #1558df 0%, #06a8c9 100%);
+}
+
+.sky-scape {
+  position: relative;
+  overflow: hidden;
+  min-height: 100%;
+  background: linear-gradient(180deg, #dff3ff 0%, #edf9ff 48%, #b8e6f5 100%);
+}
+
+.sky-scape-image {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  width: 100%;
+  object-fit: cover;
+  object-position: center center;
+}
+
+.sky-scape-compact .sky-scape-image {
+  object-position: 62% center;
+}
+
+.sky-scape-fill {
+  position: absolute;
+  inset: 0;
+}
+
+.sky-scape-compact {
+  min-height: 12rem;
+}
+
+.sky-cloud {
+  position: absolute;
+  height: 3.2rem;
+  width: 9rem;
+  border-radius: 999px;
+  background: rgba(255,255,255,.82);
+  filter: blur(1px);
+}
+
+.sky-cloud::before,
+.sky-cloud::after {
+  content: "";
+  position: absolute;
+  background: inherit;
+  border-radius: 50%;
+}
+
+.sky-cloud::before {
+  width: 4.8rem;
+  height: 4.8rem;
+  left: 1.3rem;
+  top: -2rem;
+}
+
+.sky-cloud::after {
+  width: 5.4rem;
+  height: 5.4rem;
+  right: .7rem;
+  top: -2.4rem;
+}
+
+.cloud-a { left: 8%; top: 18%; transform: scale(.78); opacity: .8; }
+.cloud-b { left: 50%; top: 14%; transform: scale(.68); opacity: .72; }
+.cloud-c { right: 8%; top: 9%; transform: scale(1.08); opacity: .84; }
+
+.sky-mountain {
+  position: absolute;
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}
+
+.mountain-far {
+  right: 10%;
+  bottom: 30%;
+  width: 20rem;
+  height: 12rem;
+  background: linear-gradient(145deg, rgba(255,255,255,.82), rgba(122,166,236,.72));
+}
+
+.mountain-mid {
+  right: -2%;
+  bottom: 25%;
+  width: 30rem;
+  height: 16rem;
+  background: linear-gradient(145deg, rgba(99,153,240,.82), rgba(28,111,232,.58));
+}
+
+.mountain-left {
+  left: 4%;
+  bottom: 32%;
+  width: 30rem;
+  height: 10rem;
+  background: linear-gradient(145deg, rgba(153,197,244,.55), rgba(91,152,218,.35));
+}
+
+.sky-lake {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 38%;
+  background:
+    radial-gradient(ellipse at 45% 18%, rgba(255,255,255,.72), transparent 28%),
+    linear-gradient(180deg, rgba(142,221,255,.78), rgba(31,139,237,.78));
+}
+
+.sky-hill {
+  position: absolute;
+  bottom: -10%;
+  border-radius: 50% 50% 0 0;
+}
+
+.hill-left {
+  left: -8%;
+  width: 40%;
+  height: 34%;
+  background: linear-gradient(135deg, rgba(43,145,112,.52), rgba(117,208,150,.72));
+}
+
+.hill-right {
+  right: -4%;
+  width: 46%;
+  height: 44%;
+  background: linear-gradient(135deg, rgba(109,214,145,.82), rgba(34,139,201,.58));
+}
+
+.lake-shine {
+  position: absolute;
+  height: 3px;
+  border-radius: 999px;
+  background: rgba(255,255,255,.5);
+}
+
+.shine-a { width: 14rem; left: 22%; bottom: 18%; }
+.shine-b { width: 8rem; left: 46%; bottom: 24%; }
+.shine-c { width: 11rem; right: 18%; bottom: 14%; }
+
+.sky-route {
+  position: absolute;
+  right: 5%;
+  top: 16%;
+  width: 38%;
+  height: 48%;
+  overflow: visible;
+}
+
+.map-pin {
+  position: absolute;
+  width: 2rem;
+  height: 2.5rem;
+  border-radius: 50% 50% 50% 0;
+  background: linear-gradient(145deg, #2f7df6, #09aee0);
+  transform: rotate(-45deg);
+  box-shadow: 0 14px 25px -12px rgba(21, 92, 190, .8);
+}
+
+.map-pin::after {
+  content: "";
+  position: absolute;
+  width: .72rem;
+  height: .72rem;
+  border-radius: 50%;
+  left: .64rem;
+  top: .64rem;
+  background: rgba(255,255,255,.9);
+}
+
+.pin-a { right: 22%; top: 55%; }
+.pin-b { right: 12%; top: 37%; }
+.pin-c { right: 7%; top: 23%; }
+
+.paper-plane {
+  position: absolute;
+  right: 8%;
+  top: 14%;
+  width: 0;
+  height: 0;
+  border-left: 1.7rem solid transparent;
+  border-right: 1.7rem solid transparent;
+  border-bottom: 3.1rem solid #1c7cf4;
+  transform: rotate(48deg);
+  filter: drop-shadow(0 10px 14px rgba(21, 92, 190, .25));
+}
+
+/* AMap needs isolated sizing; global reset styles can otherwise blank tiles/canvas. */
+.route-real-map,
+.route-real-map .amap-container {
+  position: absolute !important;
+  inset: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  min-height: 100% !important;
+  background: #eaf7ff !important;
+}
+
+.route-real-map canvas,
+.route-real-map img,
+.route-real-map svg {
+  max-width: none !important;
+  max-height: none !important;
+}
+
+.route-real-map .amap-logo,
+.route-real-map .amap-copyright {
+  opacity: .72;
 }
 
 /* Mobile touch optimization */

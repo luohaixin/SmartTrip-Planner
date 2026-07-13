@@ -1,3 +1,7 @@
+import { logger } from './logger';
+
+const console = logger;
+
 let tauriFetch: typeof globalThis.fetch | null = null;
 let tauriFetchLoaded = false;
 

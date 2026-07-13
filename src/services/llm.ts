@@ -1,7 +1,10 @@
 import type { LLMConfig, Message, LLMResponse } from './llmTypes';
 import { httpFetch } from '@/lib/httpClient';
+import { logger } from '@/lib/logger';
 
 export type { LLMConfig, Message, LLMResponse } from './llmTypes';
+
+const console = logger;
 
 const isTauri = (): boolean => {
   if (typeof window === 'undefined') {
@@ -19,6 +22,19 @@ const isTauri = (): boolean => {
 };
 
 let invoke: typeof import('@tauri-apps/api/core').invoke;
+
+export function normalizeBaseUrl(baseUrl: string): string {
+  return baseUrl.trim().replace(/\/+$/, '').replace(/\/v1$/, '');
+}
+
+export function normalizeApiKey(apiKey: string): string {
+  return apiKey.trim().replace(/^Bearer\s+/i, '').trim();
+}
+
+export function normalizeModelName(model: string): string {
+  const trimmed = model.trim();
+  return /^deepseek-/i.test(trimmed) ? trimmed.toLowerCase() : trimmed;
+}
 
 async function getInvoke() {
   if (invoke) return invoke;
@@ -42,7 +58,10 @@ export class LLMService {
   }
 
   async chat(messages: Message[], temperature = 0.7, maxTokens = 8192): Promise<LLMResponse> {
-    if (!this.config.apiKey) {
+    const apiKey = normalizeApiKey(this.config.apiKey);
+    const baseUrl = normalizeBaseUrl(this.config.baseUrl);
+
+    if (!apiKey) {
       throw new Error('API Key 未配置，请先在系统设置中配置 API Key');
     }
 
@@ -56,10 +75,10 @@ export class LLMService {
       try {
         console.log('[LLM] 使用Tauri命令调用API...');
         const result = await tauriInvoke<{ content: string }>('llm_chat', {
-          baseUrl: this.config.baseUrl,
-          apiKey: this.config.apiKey,
+          baseUrl,
+          apiKey,
           request: {
-            model: this.config.model,
+            model: normalizeModelName(this.config.model),
             messages: messages.map(m => ({ role: m.role, content: m.content })),
             temperature,
             max_tokens: maxTokens,
@@ -83,7 +102,8 @@ export class LLMService {
   }
 
   private async chatWithFetch(messages: Message[], temperature: number, maxTokens: number): Promise<LLMResponse> {
-    const baseUrl = this.config.baseUrl.replace(/\/v1\/?$/, '');
+    const apiKey = normalizeApiKey(this.config.apiKey);
+    const baseUrl = normalizeBaseUrl(this.config.baseUrl);
     const url = `${baseUrl}/v1/chat/completions`;
 
     const abortController = new AbortController();
@@ -97,10 +117,10 @@ export class LLMService {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': `Bearer ${this.config.apiKey}`,
+          'Authorization': `Bearer ${apiKey}`,
         },
         body: JSON.stringify({
-          model: this.config.model,
+          model: normalizeModelName(this.config.model),
           messages,
           temperature,
           max_tokens: maxTokens,
@@ -113,6 +133,9 @@ export class LLMService {
       if (!response.ok) {
         const text = await response.text();
         console.error('[LLM] HTTP错误响应:', text);
+        if (response.status === 401) {
+          throw new Error('API 请求失败: 401，请检查 DeepSeek API Key 是否正确、是否复制完整，且 Base URL 为 https://api.deepseek.com');
+        }
         throw new Error(`API 请求失败: ${response.status}`);
       }
 
@@ -158,19 +181,35 @@ export class LLMService {
     temperature = 0.7,
     maxTokens = 4096
   ): Promise<void> {
-    if (!this.config.apiKey) {
+    if (!normalizeApiKey(this.config.apiKey)) {
       throw new Error('API Key 未配置，请先在系统设置中配置 API Key');
     }
 
+    try {
+      await this.chatStreamWithFetch(messages, onChunk, temperature, maxTokens);
+      return;
+    } catch (error) {
+      console.warn('[LLM] SSE 流式调用失败，降级到 Tauri 命令:', error);
+    }
+
+    await this.chatStreamWithTauriFallback(messages, onChunk, temperature, maxTokens);
+  }
+
+  private async chatStreamWithTauriFallback(
+    messages: Message[],
+    onChunk: (chunk: string) => void,
+    temperature: number,
+    maxTokens: number
+  ): Promise<void> {
     const tauriInvoke = await getInvoke();
 
     if (tauriInvoke) {
       try {
         const result = await tauriInvoke<{ content: string }>('llm_chat', {
-          baseUrl: this.config.baseUrl,
-          apiKey: this.config.apiKey,
+          baseUrl: normalizeBaseUrl(this.config.baseUrl),
+          apiKey: normalizeApiKey(this.config.apiKey),
           request: {
-            model: this.config.model,
+            model: normalizeModelName(this.config.model),
             messages: messages.map(m => ({ role: m.role, content: m.content })),
             temperature,
             max_tokens: maxTokens,
@@ -183,11 +222,12 @@ export class LLMService {
         }
         return;
       } catch (error) {
-        console.error('[LLM] Tauri流式调用失败，降级到 fetch SSE:', error);
+        console.error('[LLM] Tauri 流式兜底调用失败:', error);
+        throw error;
       }
     }
 
-    await this.chatStreamWithFetch(messages, onChunk, temperature, maxTokens);
+    throw new Error('LLM 流式请求失败，请检查网络或 API 配置');
   }
 
   private async chatStreamWithFetch(
@@ -196,21 +236,22 @@ export class LLMService {
     temperature: number,
     maxTokens: number
   ): Promise<void> {
-    const baseUrl = this.config.baseUrl.replace(/\/v1\/?$/, '');
+    const apiKey = normalizeApiKey(this.config.apiKey);
+    const baseUrl = normalizeBaseUrl(this.config.baseUrl);
     const url = `${baseUrl}/v1/chat/completions`;
 
     const abortController = new AbortController();
     const timeoutId = setTimeout(() => abortController.abort(), 120000);
 
     try {
-      const response = await fetch(url, {
+      const response = await httpFetch(url, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': `Bearer ${this.config.apiKey}`,
+          'Authorization': `Bearer ${apiKey}`,
         },
         body: JSON.stringify({
-          model: this.config.model,
+          model: normalizeModelName(this.config.model),
           messages,
           temperature,
           max_tokens: maxTokens,
@@ -221,6 +262,9 @@ export class LLMService {
 
       if (!response.ok) {
         const text = await response.text();
+        if (response.status === 401) {
+          throw new Error('API 请求失败: 401，请检查 DeepSeek API Key 是否正确、是否复制完整，且 Base URL 为 https://api.deepseek.com');
+        }
         throw new Error(`API 请求失败: ${response.status} - ${text}`);
       }
 

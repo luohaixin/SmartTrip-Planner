@@ -9,8 +9,8 @@ export interface APIConfig {
 
 const DEFAULT_CONFIG: APIConfig = {
   apiKey: '',
-  model: 'moonshot-v1-8k',
-  baseUrl: 'https://api.moonshot.cn',
+  model: 'deepseek-v4-flash',
+  baseUrl: 'https://api.deepseek.com',
 };
 
 // API 配置 Hook - 使用 Tauri Store
@@ -62,7 +62,7 @@ export function useAPIConfig() {
 
 // 高德地图配置 Hook
 export function useMapConfig() {
-  const [config, setConfig] = useState<{ amapKey: string } | null>(null);
+  const [config, setConfig] = useState<{ amapKey: string; amapJsKey: string; amapSecurityJsCode: string } | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -72,26 +72,33 @@ export function useMapConfig() {
     
     getMapConfig()
       .then((data) => {
-        console.log('[useMapConfig] Config loaded:', { amapKey: data.amapKey ? '***' : '(empty)' });
+        console.log('[useMapConfig] Config loaded:', {
+          amapKey: data.amapKey ? '***' : '(empty)',
+          amapJsKey: data.amapJsKey ? '***' : '(empty)',
+        });
         setConfig(data);
         setLoading(false);
       })
       .catch((err) => {
         console.error('[useMapConfig] Failed to load config:', err);
         setError(err instanceof Error ? err.message : '加载配置失败');
-        setConfig({ amapKey: '' });
+        setConfig({ amapKey: '', amapJsKey: '', amapSecurityJsCode: '' });
         setLoading(false);
       });
   }, []);
 
-  const updateConfig = useCallback(async (newConfig: { amapKey: string }) => {
+  const updateConfig = useCallback(async (newConfig: { amapKey: string; amapJsKey?: string; amapSecurityJsCode?: string }) => {
     console.log('[useMapConfig] Saving config to Tauri Store...');
     setError(null);
     
     try {
       await setMapConfig(newConfig);
       console.log('[useMapConfig] Config saved successfully');
-      setConfig(newConfig);
+      setConfig({
+        amapKey: newConfig.amapKey || '',
+        amapJsKey: newConfig.amapJsKey || '',
+        amapSecurityJsCode: newConfig.amapSecurityJsCode || '',
+      });
       return true;
     } catch (err) {
       console.error('[useMapConfig] Failed to save config:', err);

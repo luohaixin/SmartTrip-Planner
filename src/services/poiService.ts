@@ -3,6 +3,8 @@ import { offlineService } from './offlineService';
 import { getMapConfig } from '../lib/tauriStore';
 import { extractImagesFromPOI } from './imageService';
 import { httpFetch } from '../lib/httpClient';
+import { getAttractionImagesById, getFallbackImage } from './amapImageService';
+import { normalizeImageUrls } from './imageUrl';
 
 export interface POIQueryParams {
   keywords: string;
@@ -84,6 +86,70 @@ const POI_TYPE_MAP: Record<string, string> = {
 
 const CACHE_DURATION_DAYS = 30;
 
+const DESTINATION_CITY_ALIASES: Record<string, string> = {
+  新疆: '乌鲁木齐',
+  新疆维吾尔自治区: '乌鲁木齐',
+  西藏: '拉萨',
+  西藏自治区: '拉萨',
+  内蒙古: '呼和浩特',
+  内蒙古自治区: '呼和浩特',
+  宁夏: '银川',
+  宁夏回族自治区: '银川',
+  广西: '南宁',
+  广西壮族自治区: '南宁',
+  香港: '香港',
+  澳门: '澳门',
+  台湾: '台北',
+};
+
+function normalizeDestinationCity(city?: string): string | undefined {
+  const value = city?.trim();
+  if (!value) return value;
+
+  const normalized = value.replace(/市$/, '');
+  return DESTINATION_CITY_ALIASES[value] || DESTINATION_CITY_ALIASES[normalized] || value;
+}
+
+function formatAmapApiError(context: string, data: any, httpStatus?: number): string {
+  const parts = [context];
+
+  if (httpStatus && httpStatus >= 400) {
+    parts.push(`HTTP ${httpStatus}`);
+  }
+
+  if (data?.info) {
+    parts.push(data.info);
+  }
+
+  if (data?.infocode) {
+    parts.push(`infocode=${data.infocode}`);
+  }
+
+  if (data?.status !== undefined) {
+    parts.push(`status=${data.status}`);
+  }
+
+  return parts.join(': ');
+}
+
+function isAmapKeyPlatformMismatch(message: string): boolean {
+  return message.includes('USERKEY_PLAT_NOMATCH') || message.includes('infocode=10009');
+}
+
+function normalizePOIPhotos(poi: POIResult): POIResult {
+  return {
+    ...poi,
+    photos: poi.photos ? normalizeImageUrls(poi.photos) : poi.photos,
+  };
+}
+
+function normalizePOIResponsePhotos(response: POIResponse): POIResponse {
+  return {
+    ...response,
+    pois: response.pois.map(normalizePOIPhotos),
+  };
+}
+
 export class POIService {
   private amapKey: string = '';
   private baseUrl: string = 'https://restapi.amap.com/v3';
@@ -116,7 +182,10 @@ export class POIService {
         const diffDays = (now.getTime() - cachedAt.getTime()) / (1000 * 60 * 60 * 24);
 
         if (diffDays <= CACHE_DURATION_DAYS) {
-          return data;
+          return {
+            ...data,
+            photos: data.photos ? normalizeImageUrls(data.photos) : data.photos,
+          };
         }
       } catch {
         return null;
@@ -126,53 +195,66 @@ export class POIService {
   }
 
   private async saveToCache(poiType: string, poi: POIResult): Promise<void> {
+    const normalizedPOI = {
+      ...poi,
+      photos: poi.photos ? normalizeImageUrls(poi.photos) : poi.photos,
+    };
+
     await POICacheService.create({
       poi_type: poiType,
-      poi_id: poi.id,
-      name: poi.name,
-      data: JSON.stringify(poi),
+      poi_id: normalizedPOI.id,
+      name: normalizedPOI.name,
+      data: JSON.stringify(normalizedPOI),
     });
   }
 
   async searchPOI(params: POIQueryParams): Promise<POIResponse> {
-    const cacheKey = `poi_search_${params.keywords}_${params.city || ''}`;
+    const normalizedCity = normalizeDestinationCity(params.city);
+    const cacheKey = `poi_search_${params.keywords}_${normalizedCity || ''}`;
 
     if (!offlineService.isOnline) {
       const cached = offlineService.getCachedData<POIResponse>(cacheKey);
       if (cached) {
         console.log('[POIService] Using offline cached data');
-        return cached;
+        return normalizePOIResponsePhotos(cached);
       }
-      return this.mockSearchPOI(params);
+      return this.mockSearchPOI({ ...params, city: normalizedCity || params.city });
     }
 
     if (!this.amapKey) {
-      return this.mockSearchPOI(params);
+      return this.mockSearchPOI({ ...params, city: normalizedCity || params.city });
     }
 
     try {
-      const searchParams = new URLSearchParams({
-        key: this.amapKey,
-        keywords: params.keywords,
-        offset: String(params.offset || 20),
-        page: String(params.page || 1),
-        extensions: 'all',
-        output: 'json',
-      });
+      const broaderParams = {
+        ...params,
+        keywords: `${params.city || normalizedCity || ''}${params.keywords || '景点'}`,
+        city: undefined,
+        page: 1,
+      };
 
-      if (params.city) {
-        searchParams.append('city', params.city);
+      let data: any;
+
+      try {
+        data = await this.requestTextSearch(params, normalizedCity);
+      } catch (primaryError) {
+        if (!params.city) {
+          throw primaryError;
+        }
+
+        const message = primaryError instanceof Error ? primaryError.message : String(primaryError);
+        console.warn(`[POIService] City-limited search failed, retrying broader search: ${message}`);
+        data = await this.requestTextSearch(broaderParams);
       }
 
-      if (params.types) {
-        searchParams.append('types', params.types);
+      if ((!data.pois || data.pois.length === 0) && params.city) {
+        console.warn(`[POIService] No POI results for ${params.keywords} in ${normalizedCity || params.city}, retrying with keyword: ${broaderParams.keywords}`);
+        data = await this.requestTextSearch(broaderParams);
       }
 
-      const apiResponse = await httpFetch(`${this.baseUrl}/place/text?${searchParams}`);
-      const data = await apiResponse.json();
-
-      if (data.status !== '1') {
-        throw new Error(data.info || 'POI搜索失败');
+      if (!data.pois || data.pois.length === 0) {
+        console.warn('[POIService] POI API returned no results, using mock data');
+        return this.mockSearchPOI({ ...params, city: normalizedCity || params.city });
       }
 
       const pois: POIResult[] = data.pois.map((poi: any) => this.transformPOIData(poi));
@@ -185,25 +267,73 @@ export class POIService {
         status: 1,
         info: 'OK',
         count: parseInt(data.count) || 0,
-        pois,
+        pois: pois.map(normalizePOIPhotos),
       };
 
       offlineService.cacheData(cacheKey, 'poi', result, 60);
 
       return result;
     } catch (error) {
-      console.error('POI搜索失败:', error);
+      const message = error instanceof Error ? error.message : String(error);
+      if (isAmapKeyPlatformMismatch(message)) {
+        console.warn(
+          '高德地图 Key 平台类型不匹配，请在高德开放平台创建并填写「Web服务」Key。当前 Key 不能调用 restapi.amap.com Web 服务接口。',
+          message
+        );
+      } else {
+        console.error('POI搜索失败:', message);
+      }
       const cached = offlineService.getCachedData<POIResponse>(cacheKey);
       if (cached) {
-        return cached;
+        return normalizePOIResponsePhotos(cached);
       }
-      return this.mockSearchPOI(params);
+      return this.mockSearchPOI({ ...params, city: normalizedCity || params.city });
     }
+  }
+
+  private async requestTextSearch(params: POIQueryParams, cityOverride?: string): Promise<any> {
+    const searchParams = new URLSearchParams({
+      key: this.amapKey,
+      keywords: params.keywords,
+      offset: String(params.offset || 20),
+      page: String(params.page || 1),
+      extensions: 'all',
+      output: 'json',
+      citylimit: cityOverride ? 'true' : 'false',
+    });
+
+    if (cityOverride) {
+      searchParams.append('city', cityOverride);
+    }
+
+    if (params.types) {
+      searchParams.append('types', params.types);
+    }
+
+    const url = `${this.baseUrl}/place/text?${searchParams}`;
+    console.log(`[POIService] Searching POI: keywords=${params.keywords}, city=${cityOverride || '(全国)'}, types=${params.types || '(any)'}`);
+
+    const apiResponse = await httpFetch(url);
+    const data = await apiResponse.json().catch(() => null);
+
+    if (!apiResponse.ok) {
+      throw new Error(formatAmapApiError('POI搜索HTTP失败', data, apiResponse.status));
+    }
+
+    if (!data || data.status !== '1') {
+      throw new Error(formatAmapApiError('POI搜索API失败', data));
+    }
+
+    if (!Array.isArray(data.pois)) {
+      throw new Error(formatAmapApiError('POI搜索响应格式异常', data));
+    }
+
+    return data;
   }
 
   async searchNearby(params: POIQueryParams): Promise<POIResponse> {
     if (!this.amapKey || !params.location) {
-      return this.mockSearchPOI(params);
+      return this.mockSearchPOI({ ...params, city: normalizeDestinationCity(params.city) || params.city });
     }
 
     try {
@@ -240,7 +370,7 @@ export class POIService {
       };
     } catch (error) {
       console.error('周边搜索失败:', error);
-      return this.mockSearchPOI(params);
+      return this.mockSearchPOI({ ...params, city: normalizeDestinationCity(params.city) || params.city });
     }
   }
 
@@ -262,7 +392,7 @@ export class POIService {
         output: 'json',
       });
 
-      const response = await fetch(
+      const response = await httpFetch(
         `${this.baseUrl}/place/detail?${searchParams}`
       );
       const data = await response.json();
@@ -349,6 +479,30 @@ export class POIService {
     const images = extractImagesFromPOI(poi);
     console.log('[POIService] Extracted photos for', poi?.name, ':', images.length, 'images');
     return images;
+  }
+
+  async enrichPOIsWithDetailPhotos(pois: POIResult[], count: number = 3): Promise<POIResult[]> {
+    return Promise.all(
+      pois.map(async (poi) => {
+        if (poi.photos && poi.photos.length > 0) {
+          return poi;
+        }
+
+        if (!poi.id || poi.id.startsWith('mock_')) {
+          return {
+            ...poi,
+            photos: [getFallbackImage(poi.name)],
+          };
+        }
+
+        const images = await getAttractionImagesById(poi.id, poi.name, poi.type, count);
+
+        return {
+          ...poi,
+          photos: images.length > 0 ? images : [getFallbackImage(poi.name)],
+        };
+      })
+    );
   }
 
   private mockSearchPOI(params: POIQueryParams): POIResponse {
@@ -638,6 +792,7 @@ export class POIService {
         rating: 4.5,
         price: 50,
         tags: ['热门', '推荐'],
+        photos: [getFallbackImage(`${params.keywords || '热门'}景点`)],
       },
       {
         id: 'mock_002',
@@ -648,6 +803,7 @@ export class POIService {
         rating: 4.3,
         price: 0,
         tags: ['文化', '休闲'],
+        photos: [getFallbackImage(`${city}文化广场`)],
       },
       {
         id: 'mock_003',
@@ -658,6 +814,7 @@ export class POIService {
         rating: 4.4,
         price: 30,
         tags: ['历史', '古迹'],
+        photos: [getFallbackImage(`${city}历史街区`)],
       },
       {
         id: 'mock_004',
@@ -668,6 +825,7 @@ export class POIService {
         rating: 4.6,
         price: 40,
         tags: ['自然', '风景'],
+        photos: [getFallbackImage(`${city}自然风光区`)],
       },
       {
         id: 'mock_005',
@@ -678,6 +836,7 @@ export class POIService {
         rating: 4.5,
         price: 20,
         tags: ['文化', '教育'],
+        photos: [getFallbackImage(`${city}博物馆`)],
       },
       {
         id: 'mock_006',
@@ -688,6 +847,7 @@ export class POIService {
         rating: 4.4,
         price: 0,
         tags: ['购物', '美食'],
+        photos: [getFallbackImage(`${city}商业街`)],
       },
     ];
 

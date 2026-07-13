@@ -5,6 +5,7 @@ import {
   AppConfigService,
   ChatSessionService,
 } from '@/lib/db-services';
+import { getLLMConfig, setLLMConfig } from '@/lib/tauriStore';
 import type { Itinerary, ItineraryDay, UserPreferences, ChatSession } from '@/types/database';
 
 export interface BackupData {
@@ -93,8 +94,17 @@ class BackupService {
     }
 
     if (includeAppConfig) {
+      const llmConfig = await getLLMConfig();
+      backupData.data.appConfig.push(
+        { key: 'llm_model', value: llmConfig.model },
+        { key: 'llm_base_url', value: llmConfig.baseUrl }
+      );
+
       const nonSensitiveKeys = ['llm_model', 'llm_base_url', 'weather_provider'];
       for (const key of nonSensitiveKeys) {
+        if (backupData.data.appConfig.some((item) => item.key === key)) {
+          continue;
+        }
         const value = await AppConfigService.get(key);
         if (value !== null) {
           backupData.data.appConfig.push({ key, value });
@@ -190,8 +200,20 @@ class BackupService {
       }
 
       if (backupData.data.appConfig && backupData.data.appConfig.length > 0) {
+        const restoredLLMConfig: { model?: string; baseUrl?: string } = {};
+
         for (const config of backupData.data.appConfig) {
+          if (config.key === 'llm_model') {
+            restoredLLMConfig.model = config.value;
+          }
+          if (config.key === 'llm_base_url') {
+            restoredLLMConfig.baseUrl = config.value;
+          }
           await AppConfigService.set(config.key, config.value);
+        }
+
+        if (restoredLLMConfig.model || restoredLLMConfig.baseUrl) {
+          await setLLMConfig(restoredLLMConfig);
         }
       }
 

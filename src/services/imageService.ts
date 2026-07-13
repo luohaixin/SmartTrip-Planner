@@ -7,6 +7,7 @@ import {
   preloadImage as amapPreloadImage,
   handleImageLoadError as amapHandleImageLoadError
 } from './amapImageService';
+import { normalizeImageUrl, normalizeImageUrls } from './imageUrl';
 
 export interface ImageLoadOptions {
   width?: number;
@@ -20,16 +21,6 @@ export function getAttractionImage(name: string, type?: string): string {
   return getAttractionImages(name, type, 1)[0];
 }
 
-function isValidUrl(url: string): boolean {
-  if (!url || typeof url !== 'string') return false;
-  try {
-    new URL(url);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 export function extractImagesFromPOI(poi: any): string[] {
   const images: string[] = [];
 
@@ -37,65 +28,67 @@ export function extractImagesFromPOI(poi: any): string[] {
 
   if (poi.photos && Array.isArray(poi.photos)) {
     for (const photo of poi.photos) {
-      if (typeof photo === 'string' && isValidUrl(photo)) {
-        images.push(photo);
+      if (typeof photo === 'string') {
+        const url = normalizeImageUrl(photo);
+        if (url) images.push(url);
       } else if (photo && typeof photo === 'object') {
         const url = photo.originurl || photo.url || photo.smallurl || photo.path;
-        if (url && isValidUrl(url)) {
-          images.push(url);
-        }
+        const normalizedUrl = normalizeImageUrl(url);
+        if (normalizedUrl) images.push(normalizedUrl);
       }
     }
   }
 
   if (poi.photo) {
-    if (typeof poi.photo === 'string' && isValidUrl(poi.photo)) {
-      images.push(poi.photo);
+    if (typeof poi.photo === 'string') {
+      const url = normalizeImageUrl(poi.photo);
+      if (url) images.push(url);
     } else if (Array.isArray(poi.photo)) {
       for (const p of poi.photo) {
-        if (typeof p === 'string' && isValidUrl(p)) {
-          images.push(p);
+        if (typeof p === 'string') {
+          const url = normalizeImageUrl(p);
+          if (url) images.push(url);
         } else if (p && typeof p === 'object') {
           const url = p.originurl || p.url;
-          if (url && isValidUrl(url)) {
-            images.push(url);
-          }
+          const normalizedUrl = normalizeImageUrl(url);
+          if (normalizedUrl) images.push(normalizedUrl);
         }
       }
     }
   }
 
-  if (poi.image && typeof poi.image === 'string' && isValidUrl(poi.image)) {
-    images.push(poi.image);
+  if (poi.image && typeof poi.image === 'string') {
+    const url = normalizeImageUrl(poi.image);
+    if (url) images.push(url);
   }
 
   if (poi.biz_ext?.photos && Array.isArray(poi.biz_ext.photos)) {
     for (const photo of poi.biz_ext.photos) {
-      if (typeof photo === 'string' && isValidUrl(photo)) {
-        images.push(photo);
+      if (typeof photo === 'string') {
+        const url = normalizeImageUrl(photo);
+        if (url) images.push(url);
       } else if (photo && typeof photo === 'object') {
         const url = photo.url || photo.originurl;
-        if (url && isValidUrl(url)) {
-          images.push(url);
-        }
+        const normalizedUrl = normalizeImageUrl(url);
+        if (normalizedUrl) images.push(normalizedUrl);
       }
     }
   }
 
   if (poi.pictures && Array.isArray(poi.pictures)) {
     for (const pic of poi.pictures) {
-      if (typeof pic === 'string' && isValidUrl(pic)) {
-        images.push(pic);
+      if (typeof pic === 'string') {
+        const url = normalizeImageUrl(pic);
+        if (url) images.push(url);
       } else if (pic && typeof pic === 'object') {
         const url = pic.url || pic.src || pic.imageUrl;
-        if (url && isValidUrl(url)) {
-          images.push(url);
-        }
+        const normalizedUrl = normalizeImageUrl(url);
+        if (normalizedUrl) images.push(normalizedUrl);
       }
     }
   }
 
-  return images;
+  return normalizeImageUrls(images);
 }
 
 const DEFAULT_IMAGE_PATTERNS = [
@@ -184,7 +177,8 @@ export function handleImageError(
   console.warn('[ImageService] Image failed to load:', img.src);
 
   if (fallbackUrl) {
-    img.src = fallbackUrl;
+    const normalizedFallbackUrl = normalizeImageUrl(fallbackUrl);
+    img.src = normalizedFallbackUrl || fallbackUrl;
   } else {
     const alt = img.alt || '景点';
     img.src = getFallbackImage(alt);

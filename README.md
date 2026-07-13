@@ -181,6 +181,287 @@ npm run tauri:ios:build
 
 ***
 
+## 移动端安装
+
+### 环境要求
+
+#### Android 开发环境
+
+| 工具 | 说明 | 安装指引 |
+|------|------|---------|
+| **Android Studio** | Android 开发 IDE，提供 SDK 和模拟器 | [developer.android.com/studio](https://developer.android.com/studio) |
+| **JDK 17+** | Java 开发工具包 | 通过 Android Studio 内置或 [Adoptium](https://adoptium.net/) 安装 |
+| **Android SDK** | Android 平台工具 | Android Studio 中通过 SDK Manager 安装（API 34+） |
+| **Android NDK** | 原生开发工具包（Rust 编译需要） | Android Studio → SDK Manager → SDK Tools → NDK |
+| **Rust 目标** | Android 交叉编译目标 | 详见下方命令 |
+| **环境变量** | `ANDROID_HOME` 配置 | 详见下方说明 |
+
+#### iOS 开发环境（仅 macOS）
+
+| 工具 | 说明 | 安装指引 |
+|------|------|---------|
+| **Xcode** | iOS 开发 IDE | Mac App Store 搜索 Xcode 安装 |
+| **Xcode Command Line Tools** | 命令行工具 | `xcode-select --install` |
+| **CocoaPods** | iOS 依赖管理 | `sudo gem install cocoapods` |
+| **Rust 目标** | iOS 交叉编译目标 | 详见下方命令 |
+
+### 环境配置
+
+#### 配置 Android 环境变量
+
+在 `~/.zshrc` 或 `~/.bash_profile` 中添加：
+
+```bash
+# Android SDK 路径（根据实际安装路径调整）
+export ANDROID_HOME=$HOME/Library/Android/sdk
+export PATH=$PATH:$ANDROID_HOME/emulator
+export PATH=$PATH:$ANDROID_HOME/platform-tools
+export PATH=$PATH:$ANDROID_HOME/cmdline-tools/latest/bin
+
+# Android NDK 路径（根据实际 NDK 版本调整）
+export NDK_HOME=$ANDROID_HOME/ndk/29.0.13846066
+```
+
+配置后刷新环境变量：
+
+```bash
+source ~/.zshrc
+```
+
+验证配置是否生效：
+
+```bash
+echo $ANDROID_HOME
+adb --version    # 应显示 adb 版本信息
+```
+
+#### 安装 Rust 交叉编译目标
+
+```bash
+# Android 目标（真机架构）
+rustup target add aarch64-linux-android armv7-linux-androideabi
+
+# Android 目标（模拟器架构，可选）
+rustup target add x86_64-linux-android i686-linux-android
+
+# iOS 目标（仅 macOS，真机架构）
+rustup target add aarch64-apple-ios
+
+# iOS 目标（模拟器架构，可选）
+rustup target add aarch64-apple-ios-sim x86_64-apple-ios
+```
+
+安装 Tauri CLI（如未安装）：
+
+```bash
+# 方式一：通过 npm 安装（推荐）
+npm install -g @tauri-apps/cli
+
+# 方式二：通过 cargo 安装
+cargo install tauri-cli
+```
+
+---
+
+### 安装到 Android 手机
+
+#### 方式一：一键构建脚本（推荐）
+
+```bash
+# 进入项目目录
+cd SmartTrip-Planner
+
+# 构建 Android APK
+bash scripts/build-mobile.sh android
+```
+
+构建完成后，APK 文件位于：
+```
+src-tauri/gen/android/app/build/outputs/apk/universal/release/
+```
+
+找到 `app-universal-release.apk` 或类似命名的文件，通过以下方式安装到手机：
+
+1. **通过 USB 安装**（需开启开发者选项和 USB 调试）：
+   ```bash
+   # 连接手机后确认设备已识别
+   adb devices
+   
+   # 安装 APK
+   adb install src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk
+   ```
+
+2. **通过文件传输安装**：
+   - 将 APK 文件复制到手机
+   - 在手机上打开文件管理器，点击 APK 文件安装
+   - 注意：需在手机设置中开启"允许安装未知来源应用"
+
+#### 方式二：Tauri CLI 直接构建
+
+```bash
+# 构建 Android APK
+cd SmartTrip-Planner
+cargo tauri android build --apk
+```
+
+#### 方式三：Android Studio 开发运行
+
+```bash
+# 使用辅助脚本自动配置并打开 Android Studio
+bash scripts/build-android-studio.sh
+```
+
+或者手动操作：
+
+```bash
+# 1. 构建前端
+npm run build
+
+# 2. 初始化 Android 项目（首次需要）
+cargo tauri android init
+
+# 3. 打开 Android Studio
+open src-tauri/gen/android
+```
+
+在 Android Studio 中：
+
+1. 等待 Gradle 同步完成（首次需下载依赖，耗时较长）
+2. 连接手机（开启 USB 调试）或启动模拟器
+3. 点击 Run 按钮（绿色三角形 ▶）或按 `Ctrl+R`（macOS: `^R`）运行
+
+---
+
+### 安装到 iOS 设备（仅 macOS）
+
+#### 方式一：Tauri CLI 构建
+
+```bash
+# 构建 iOS 应用
+cd SmartTrip-Planner
+cargo tauri ios build
+```
+
+构建完成后，通过 Xcode 安装到真机：
+
+```bash
+# 打开 Xcode 项目
+open src-tauri/gen/ios/App.xcodeproj
+```
+
+在 Xcode 中：
+
+1. **配置开发者账号**：在 Xcode → Settings → Accounts 中添加 Apple ID
+2. **选择目标设备**：在顶部工具栏选择连接的 iPhone 设备
+3. **配置签名**（Signing & Capabilities）：
+   - 确保 Team 已选择你的开发者账号
+   - Bundle Identifier 使用默认的 `com.smarttrip.planner`
+4. **点击 Run 按钮**（▶）或按 `Cmd+R` 安装并运行
+
+> **注意**：首次运行到真机需在 iPhone 上信任开发者证书：设置 → 通用 → VPN 与设备管理 → 点击开发者应用 → 信任
+
+#### 方式二：开发模式直接运行
+
+```bash
+# 启动 iOS 开发模式（自动在 Xcode 中打开）
+npm run tauri:ios:dev
+```
+
+---
+
+### 常见问题
+
+#### Android 构建失败
+
+**Q: `Android SDK not found` 错误**
+
+```bash
+# 检查环境变量
+echo $ANDROID_HOME
+
+# 如果为空，手动设置
+export ANDROID_HOME=$HOME/Library/Android/sdk
+# 然后将此行添加到 ~/.zshrc
+```
+
+**Q: `Android NDK not found` 错误**
+
+1. 打开 Android Studio
+2. 进入 SDK Manager → SDK Tools 选项卡
+3. 勾选 NDK 并安装（推荐版本 29.0.x）
+4. 确认 NDK 路径：`$ANDROID_HOME/ndk/` 目录下应有对应版本文件夹
+
+**Q: `Rust target not found` 错误**
+
+```bash
+# 添加缺少的 Android 目标
+rustup target add aarch64-linux-android armv7-linux-androideabi
+```
+
+**Q: Gradle 构建内存不足**
+
+在 `src-tauri/gen/android/gradle.properties` 中调整 JVM 参数：
+```properties
+org.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=512m
+```
+
+#### iOS 构建失败
+
+**Q: `Xcode not found` 错误**
+
+```bash
+# 安装 Xcode Command Line Tools
+xcode-select --install
+
+# 确认 Xcode 路径
+sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
+```
+
+**Q: 签名错误**
+
+在 Xcode 中：
+1. 打开 `src-tauri/gen/ios/App.xcodeproj`
+2. 选择项目 → Signing & Capabilities
+3. 勾选 Automatically manage signing
+4. 选择有效的 Apple Developer Team
+
+**Q: CocoaPods 依赖安装失败**
+
+```bash
+# 更新 CocoaPods
+sudo gem update cocoapods
+
+# 清理 Pod 缓存
+cd src-tauri/gen/ios
+pod deintegrate
+pod install --repo-update
+```
+
+#### 手机连接问题
+
+**Q: `adb: device unauthorized`**
+
+1. 断开手机 USB 连接
+2. 重新连接，在手机上确认"允许 USB 调试？"
+3. 勾选"始终允许此计算机"
+4. 点击"确定"
+
+**Q: 手机无法识别**
+
+```bash
+# 检查设备是否连接
+adb devices
+
+# 如果列表为空，尝试：
+# 1. 更换 USB 数据线（优先使用原装线）
+# 2. 切换 USB 模式为"文件传输"
+# 3. 重启 adb 服务
+adb kill-server
+adb start-server
+```
+
+***
+
 ## 项目结构
 
 ```
@@ -285,8 +566,8 @@ SmartTrip-Planner/
 
 | 服务商         | Base URL                   | 模型示例             |
 | ----------- | -------------------------- | ---------------- |
+| DeepSeek    | `https://api.deepseek.com` | `deepseek-v4-flash` |
 | Moonshot AI | `https://api.moonshot.cn`  | `moonshot-v1-8k` |
-| DeepSeek    | `https://api.deepseek.com` | `deepseek-chat`  |
 | OpenAI      | `https://api.openai.com`   | `gpt-4`          |
 | 自定义         | 你的 API 地址                  | 你的模型名称           |
 
@@ -366,4 +647,3 @@ SmartTrip-Planner/
 - [Tailwind CSS](https://tailwindcss.com/) — 样式框架
 - [Vite](https://vitejs.dev/) — 构建工具
 - [Lucide](https://lucide.dev/) — 图标库
-

@@ -127,7 +127,7 @@ export function DebugConsole() {
         variant="outline"
         size="sm"
         onClick={() => setIsVisible(true)}
-        className="fixed bottom-4 right-4 z-50 opacity-50 hover:opacity-100"
+        className="fixed bottom-4 right-4 z-50 hidden opacity-50 hover:opacity-100 lg:inline-flex"
       >
         <Bug className="h-4 w-4 mr-2" />
         调试
@@ -136,7 +136,7 @@ export function DebugConsole() {
   }
 
   return (
-    <Card className="fixed bottom-4 right-4 z-50 w-[90vw] max-w-[600px] h-[400px] shadow-xl">
+    <Card className="fixed bottom-4 right-4 z-50 h-[400px] w-[90vw] max-w-[600px] shadow-xl">
       <CardHeader className="py-3 px-4">
         <div className="flex items-center justify-between">
           <CardTitle className="text-sm font-medium flex items-center gap-2">

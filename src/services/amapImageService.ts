@@ -3,6 +3,7 @@ import { httpFetch } from '../lib/httpClient';
 // 建立景点唯一标识与图片资源的精准映射关系
 
 import { getMapConfig } from '../lib/tauriStore';
+import { normalizeImageUrl, normalizeImageUrls } from './imageUrl';
 
 export interface AmapImageResult {
   url: string;
@@ -34,14 +35,7 @@ const AMAP_CONFIG = {
  * 验证图片URL是否有效
  */
 function isValidImageUrl(url: string): boolean {
-  if (!url || typeof url !== 'string') return false;
-
-  try {
-    const urlObj = new URL(url);
-    return urlObj.protocol === 'http:' || urlObj.protocol === 'https:';
-  } catch {
-    return false;
-  }
+  return Boolean(normalizeImageUrl(url));
 }
 
 /**
@@ -131,12 +125,12 @@ export async function fetchImagesFromAmapAPI(
     if (poi.photos && Array.isArray(poi.photos)) {
       for (const photo of poi.photos) {
         if (typeof photo === 'string') {
-          images.push(photo);
+          const url = normalizeImageUrl(photo);
+          if (url) images.push(url);
         } else if (photo && typeof photo === 'object') {
           const url = photo.originurl || photo.url || photo.smallurl;
-          if (url) {
-            images.push(url);
-          }
+          const normalizedUrl = normalizeImageUrl(url);
+          if (normalizedUrl) images.push(normalizedUrl);
         }
       }
     }
@@ -144,14 +138,17 @@ export async function fetchImagesFromAmapAPI(
     // 2. 处理 photo 字段（单数形式）
     if (poi.photo) {
       if (typeof poi.photo === 'string') {
-        images.push(poi.photo);
+        const url = normalizeImageUrl(poi.photo);
+        if (url) images.push(url);
       } else if (Array.isArray(poi.photo)) {
         for (const p of poi.photo) {
           if (typeof p === 'string') {
-            images.push(p);
+            const url = normalizeImageUrl(p);
+            if (url) images.push(url);
           } else if (p && typeof p === 'object') {
             const url = p.originurl || p.url;
-            if (url) images.push(url);
+            const normalizedUrl = normalizeImageUrl(url);
+            if (normalizedUrl) images.push(normalizedUrl);
           }
         }
       }
@@ -161,16 +158,18 @@ export async function fetchImagesFromAmapAPI(
     if (poi.biz_ext?.photos && Array.isArray(poi.biz_ext.photos)) {
       for (const photo of poi.biz_ext.photos) {
         if (typeof photo === 'string') {
-          images.push(photo);
+          const url = normalizeImageUrl(photo);
+          if (url) images.push(url);
         } else if (photo && typeof photo === 'object') {
           const url = photo.originurl || photo.url;
-          if (url) images.push(url);
+          const normalizedUrl = normalizeImageUrl(url);
+          if (normalizedUrl) images.push(normalizedUrl);
         }
       }
     }
 
     // 去重并过滤无效URL
-    const validImages = [...new Set(images)].filter(isValidImageUrl);
+    const validImages = normalizeImageUrls(images).filter(isValidImageUrl);
 
     console.log(`[AmapImageService] Found ${validImages.length} images for ${name}`);
 
@@ -260,7 +259,7 @@ export async function getAttractionImagesByName(
   const cached = imageCache.get(cacheKey);
 
   if (cached && Date.now() - cached.lastUpdated < MAX_CACHE_AGE) {
-    return cached.images.slice(0, count);
+    return normalizeImageUrls(cached.images).slice(0, count);
   }
 
   // 没有POI ID时，生成SVG占位图
@@ -314,7 +313,7 @@ export function getCachedAttractionImages(
 ): string[] {
   const cached = imageCache.get(poiId);
   if (cached && Date.now() - cached.lastUpdated < MAX_CACHE_AGE) {
-    return cached.images.slice(0, count);
+    return normalizeImageUrls(cached.images).slice(0, count);
   }
 
   // 返回默认占位图
@@ -363,10 +362,16 @@ export function preloadImage(url: string): Promise<boolean> {
       return;
     }
 
+    const normalizedUrl = normalizeImageUrl(url);
+    if (!normalizedUrl) {
+      resolve(false);
+      return;
+    }
+
     const img = new Image();
     img.onload = () => resolve(true);
     img.onerror = () => resolve(false);
-    img.src = url;
+    img.src = normalizedUrl;
   });
 }
 
@@ -385,7 +390,7 @@ export function handleImageLoadError(
 
   // 尝试使用备选图片
   if (currentIndex < fallbackImages.length - 1) {
-    const nextImage = fallbackImages[currentIndex + 1];
+    const nextImage = normalizeImageUrl(fallbackImages[currentIndex + 1]);
     if (nextImage) {
       img.src = nextImage;
       return;

@@ -26,10 +26,14 @@ export function useTripExecution(itineraryId: number | null) {
 
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
-  const loadProgress = useCallback(async () => {
+  const loadProgress = useCallback(async (options: { background?: boolean } = {}) => {
     if (!itineraryId) return;
 
-    setState((prev) => ({ ...prev, isLoading: true, error: null }));
+    setState((prev) => ({
+      ...prev,
+      isLoading: options.background && prev.days.length > 0 ? prev.isLoading : true,
+      error: null,
+    }));
 
     try {
       let progress = await TripProgressService.getByItineraryId(itineraryId);
@@ -40,13 +44,13 @@ export function useTripExecution(itineraryId: number | null) {
       }
 
       const daysData = await ItineraryDayService.getByItineraryId(itineraryId);
+      const completionMap = progress
+        ? await NodeCompletionService.getCompletionMap(progress.id)
+        : new Map<string, boolean>();
 
       const daysWithProgress: DayProgress[] = await Promise.all(
         daysData.map(async (day) => {
           const nodes = ItineraryDayService.parseNodes(day);
-          const completionMap = progress
-            ? await NodeCompletionService.getCompletionMap(progress.id)
-            : new Map<string, boolean>();
 
           const nodesWithCompletion = nodes.map((node, index) => ({
             ...node,
@@ -88,7 +92,7 @@ export function useTripExecution(itineraryId: number | null) {
   useEffect(() => {
     if (state.progress?.status === 'in_progress') {
       intervalRef.current = setInterval(() => {
-        loadProgress();
+        loadProgress({ background: true });
       }, 5000);
     }
 

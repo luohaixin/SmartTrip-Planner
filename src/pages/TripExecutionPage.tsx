@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useMemo, useState, useEffect } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -21,9 +21,12 @@ import {
   CheckCircle2,
   Flag,
   Target,
+  Bell,
+  Timer,
+  Navigation,
 } from "lucide-react";
 import { ItineraryService } from "@/lib/db-services";
-import type { Itinerary, TripExecutionStatus } from "@/types/database";
+import type { Itinerary, ItineraryNode, TripExecutionStatus } from "@/types/database";
 import { NODE_TYPE_ICONS, NODE_TYPE_LABELS } from "@/lib/nodeTypeMaps";
 import { useTripExecution } from "@/hooks/useTripExecution";
 import { Toast, useToast } from "@/components/ui/toast";
@@ -39,6 +42,85 @@ const statusConfig: Record<TripExecutionStatus, { label: string; color: string; 
   completed: { label: "已完成", color: "bg-blue-500", icon: CheckCircle2 },
 };
 
+function timeToMinutes(time?: string): number | null {
+  if (!time || !/^\d{1,2}:\d{2}$/.test(time)) return null;
+  const [hours, minutes] = time.split(":").map(Number);
+  if (Number.isNaN(hours) || Number.isNaN(minutes)) return null;
+  return hours * 60 + minutes;
+}
+
+function getNowMinutes(): number {
+  const now = new Date();
+  return now.getHours() * 60 + now.getMinutes();
+}
+
+function buildExecutionReminders(
+  status: TripExecutionStatus,
+  currentNode: ItineraryNode | null,
+  nextNode: ItineraryNode | null
+) {
+  if (status !== "in_progress" || !currentNode) return [];
+
+  const now = getNowMinutes();
+  const start = timeToMinutes(currentNode.start_time);
+  const end = timeToMinutes(currentNode.end_time);
+  const reminders: Array<{ id: string; title: string; description: string; tone: "info" | "warning" | "success" }> = [];
+
+  if (start !== null && now < start && start - now <= 30) {
+    reminders.push({
+      id: `start-soon-${currentNode.name}`,
+      title: "当前任务即将开始",
+      description: `「${currentNode.name}」将在 ${start - now} 分钟后开始，可以提前准备出发。`,
+      tone: "info",
+    });
+  }
+
+  if (start !== null && end !== null && now >= start && now <= end) {
+    const left = Math.max(end - now, 0);
+    reminders.push({
+      id: `active-${currentNode.name}`,
+      title: "当前任务进行中",
+      description: left > 0 ? `距离计划结束还有约 ${left} 分钟。` : "当前任务已到计划结束时间。",
+      tone: "success",
+    });
+  }
+
+  if (end !== null && now > end) {
+    reminders.push({
+      id: `overdue-${currentNode.name}`,
+      title: "当前任务已超时",
+      description: `「${currentNode.name}」已超过计划结束时间 ${now - end} 分钟，建议完成后尽快前往下一站或调整后续安排。`,
+      tone: "warning",
+    });
+  }
+
+  if (nextNode) {
+    const nextStart = timeToMinutes(nextNode.start_time);
+    if (nextStart !== null) {
+      const minutesToNext = nextStart - now;
+      if (minutesToNext <= 45 && minutesToNext >= 0) {
+        reminders.push({
+          id: `next-${nextNode.name}`,
+          title: "下一站提醒",
+          description: `下一站「${nextNode.name}」将在 ${minutesToNext} 分钟后开始，建议确认路线和交通方式。`,
+          tone: "info",
+        });
+      }
+    }
+  }
+
+  if (reminders.length === 0 && nextNode) {
+    reminders.push({
+      id: `next-normal-${nextNode.name}`,
+      title: "下一站",
+      description: `完成当前任务后，下一站是「${nextNode.name}」。`,
+      tone: "info",
+    });
+  }
+
+  return reminders;
+}
+
 export default function TripExecutionPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
@@ -49,6 +131,7 @@ export default function TripExecutionPage() {
   const [activeTab, setActiveTab] = useState("current");
   const [showResetDialog, setShowResetDialog] = useState(false);
   const [showCompleteDialog, setShowCompleteDialog] = useState(false);
+  const [lastReminderKey, setLastReminderKey] = useState("");
 
   const { showToast, currentToasts, removeToast } = useToast();
 
@@ -118,6 +201,21 @@ export default function TripExecutionPage() {
 
   const currentPosition = getCurrentPosition();
   const overallProgress = getOverallProgress();
+  const status = progress?.status || 'not_started';
+  const nextNode = currentPosition
+    ? currentPosition.dayProgress.nodes[currentPosition.nodeIndex + 1] || null
+    : null;
+  const executionReminders = useMemo(
+    () => buildExecutionReminders(status, currentPosition?.node || null, nextNode),
+    [status, currentPosition?.node?.name, currentPosition?.node?.start_time, currentPosition?.node?.end_time, nextNode?.name, nextNode?.start_time]
+  );
+
+  useEffect(() => {
+    const firstWarning = executionReminders.find((reminder) => reminder.tone === "warning");
+    if (!firstWarning || firstWarning.id === lastReminderKey) return;
+    setLastReminderKey(firstWarning.id);
+    showToast(firstWarning.description, "warning");
+  }, [executionReminders, lastReminderKey, showToast]);
 
   if (isLoadingItinerary || isLoading) {
     return (
@@ -144,7 +242,6 @@ export default function TripExecutionPage() {
     );
   }
 
-  const status = progress?.status || 'not_started';
   const StatusIcon = statusConfig[status].icon;
 
   return (
@@ -236,6 +333,44 @@ export default function TripExecutionPage() {
         </CardContent>
       </Card>
 
+      {executionReminders.length > 0 && (
+        <Card className="border-blue-200 bg-blue-50/70">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-blue-800">
+              <Bell className="h-5 w-5" />
+              实时提醒
+            </CardTitle>
+            <CardDescription>根据当前时间和行程进度给出下一步建议</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {executionReminders.map((reminder) => (
+              <div
+                key={reminder.id}
+                className={`rounded-lg border p-3 ${
+                  reminder.tone === "warning"
+                    ? "border-amber-200 bg-amber-50"
+                    : reminder.tone === "success"
+                    ? "border-green-200 bg-green-50"
+                    : "border-blue-200 bg-white/70"
+                }`}
+              >
+                <div className="flex items-start gap-3">
+                  {reminder.tone === "warning" ? (
+                    <Timer className="mt-0.5 h-4 w-4 text-amber-600" />
+                  ) : (
+                    <Navigation className="mt-0.5 h-4 w-4 text-blue-600" />
+                  )}
+                  <div>
+                    <p className="font-medium">{reminder.title}</p>
+                    <p className="text-sm text-muted-foreground">{reminder.description}</p>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      )}
+
       {currentPosition && status !== 'not_started' && (
         <Card className="border-green-500 border-2">
           <CardHeader>
@@ -249,7 +384,7 @@ export default function TripExecutionPage() {
           </CardHeader>
           <CardContent>
             <div className="flex items-start gap-4">
-              <div className={`p-3 rounded-lg ${status === 'in_progress' ? 'bg-green-100 animate-pulse' : 'bg-yellow-100'}`}>
+              <div className={`p-3 rounded-lg ${status === 'in_progress' ? 'bg-green-100' : 'bg-yellow-100'}`}>
                 {(() => {
                   const Icon = nodeTypeIcons[currentPosition.node.type];
                   return <Icon className="h-6 w-6 text-green-700" />;

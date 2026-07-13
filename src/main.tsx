@@ -49,6 +49,13 @@ function AppInitializer() {
     init();
   }, []);
 
+  useEffect(() => {
+    if (!isReady) return;
+
+    const loading = document.getElementById('loading');
+    loading?.classList.add('hidden');
+  }, [isReady]);
+
   if (!isReady) {
     return (
       <div className="flex flex-col items-center justify-center h-screen bg-gradient-to-br from-blue-500 to-purple-600">

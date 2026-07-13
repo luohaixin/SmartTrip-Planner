@@ -14,6 +14,8 @@ import {
   RefreshCw,
   Image,
   ChevronRight,
+  Heart,
+  Plus,
 } from "lucide-react";
 import type { POIDetail } from "@/services";
 import { handleImageError, getAttractionImage } from "@/services/imageService";
@@ -53,9 +55,20 @@ interface POIDetailDialogProps {
   loading: boolean;
   onClose: () => void;
   onViewGallery: (images: string[]) => void;
+  favorite?: boolean;
+  onToggleFavorite?: (poi: POIDetail) => void;
+  onAddToItinerary?: (poi: POIDetail) => void;
 }
 
-export function POIDetailDialog({ poi, loading, onClose, onViewGallery }: POIDetailDialogProps) {
+export function POIDetailDialog({
+  poi,
+  loading,
+  onClose,
+  onViewGallery,
+  favorite = false,
+  onToggleFavorite,
+  onAddToItinerary,
+}: POIDetailDialogProps) {
   const isOpen = !!poi;
 
   return (
@@ -213,6 +226,21 @@ export function POIDetailDialog({ poi, loading, onClose, onViewGallery }: POIDet
         ) : null}
       </DialogContent>
       <DialogFooter>
+        {poi && onToggleFavorite && (
+          <Button
+            variant={favorite ? "secondary" : "outline"}
+            onClick={() => onToggleFavorite(poi)}
+          >
+            <Heart className={`mr-2 h-4 w-4 ${favorite ? "fill-current text-red-500" : ""}`} />
+            {favorite ? "已收藏" : "收藏"}
+          </Button>
+        )}
+        {poi && onAddToItinerary && (
+          <Button onClick={() => onAddToItinerary(poi)}>
+            <Plus className="mr-2 h-4 w-4" />
+            加入行程
+          </Button>
+        )}
         <Button variant="outline" onClick={onClose}>
           关闭
         </Button>

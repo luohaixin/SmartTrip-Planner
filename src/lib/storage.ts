@@ -84,8 +84,8 @@ export const storage = {
   // 用于 API 配置的专用方法
   async getLLMConfig(): Promise<{ apiKey: string; model: string; baseUrl: string }> {
     const apiKey = (await this.get('llm_api_key')) || '';
-    const model = (await this.get('llm_model')) || 'moonshot-v1-8k';
-    const baseUrl = (await this.get('llm_base_url')) || 'https://api.moonshot.cn';
+    const model = (await this.get('llm_model')) || 'deepseek-v4-flash';
+    const baseUrl = (await this.get('llm_base_url')) || 'https://api.deepseek.com';
     return { apiKey, model, baseUrl };
   },
 
@@ -96,13 +96,17 @@ export const storage = {
   },
 
   // 用于高德地图配置的专用方法
-  async getMapConfig(): Promise<{ amapKey: string }> {
+  async getMapConfig(): Promise<{ amapKey: string; amapJsKey: string; amapSecurityJsCode: string }> {
     const amapKey = (await this.get('amap_key')) || '';
-    return { amapKey };
+    const amapJsKey = (await this.get('amap_js_key')) || '';
+    const amapSecurityJsCode = (await this.get('amap_security_js_code')) || '';
+    return { amapKey, amapJsKey, amapSecurityJsCode };
   },
 
-  async setMapConfig(config: { amapKey?: string }): Promise<void> {
+  async setMapConfig(config: { amapKey?: string; amapJsKey?: string; amapSecurityJsCode?: string }): Promise<void> {
     if (config.amapKey !== undefined) await this.set('amap_key', config.amapKey);
+    if (config.amapJsKey !== undefined) await this.set('amap_js_key', config.amapJsKey);
+    if (config.amapSecurityJsCode !== undefined) await this.set('amap_security_js_code', config.amapSecurityJsCode);
   },
 };
 

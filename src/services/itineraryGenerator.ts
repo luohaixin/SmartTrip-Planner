@@ -440,6 +440,7 @@ export class ItineraryGenerator {
           }>;
         }>;
         alternatives?: string[];
+        segments?: ItineraryPlan['segments'];
       };
 
       if (!parsedPlan.days || !Array.isArray(parsedPlan.days) || parsedPlan.days.length === 0) {
@@ -473,6 +474,10 @@ export class ItineraryGenerator {
 
       if (parsedPlan.alternatives) {
         (plan as ItineraryPlan & { alternatives: string[] }).alternatives = parsedPlan.alternatives;
+      }
+
+      if (parsedPlan.segments && Array.isArray(parsedPlan.segments)) {
+        plan.segments = parsedPlan.segments;
       }
 
       console.log('[ItineraryGenerator] 行程解析成功');

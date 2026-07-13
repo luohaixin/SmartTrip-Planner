@@ -37,7 +37,7 @@ class PDFExportService {
 <html>
 <head>
   <meta charset="UTF-8">
-  <title>${itinerary.title}</title>
+  <title>${this.escapeHtml(itinerary.title)}</title>
   <style>
     ${themeStyles}
   </style>
@@ -50,11 +50,13 @@ class PDFExportService {
     }
 
     html += '<div class="content">';
+    html += this.generateTripSummary(itinerary, days, totalCost, includeBudget);
 
     days.forEach((day) => {
       html += this.generateDaySection(day, includeBudget, includeNotes);
     });
 
+    html += this.generatePackingList(days);
     html += '</div>';
 
     if (includeFooter) {
@@ -77,11 +79,11 @@ class PDFExportService {
   ): string {
     return `
 <div class="header">
-  <h1 class="title">${itinerary.title}</h1>
+  <h1 class="title">${this.escapeHtml(itinerary.title)}</h1>
   <div class="meta">
     <div class="meta-item">
       <span class="meta-label">目的地</span>
-      <span class="meta-value">${itinerary.destination}</span>
+      <span class="meta-value">${this.escapeHtml(itinerary.destination)}</span>
     </div>
     <div class="meta-item">
       <span class="meta-label">日期</span>
@@ -106,6 +108,43 @@ class PDFExportService {
 `;
   }
 
+  private generateTripSummary(
+    itinerary: Itinerary,
+    days: ItineraryDay[],
+    totalCost: number,
+    includeBudget: boolean
+  ): string {
+    const totalNodes = days.reduce((sum, day) => sum + this.parseNodes(day.nodes).length, 0);
+    const locatedNodes = days.reduce(
+      (sum, day) => sum + this.parseNodes(day.nodes).filter((node) => node.location).length,
+      0
+    );
+    const budgetLeft = Math.max((itinerary.total_budget || 0) - totalCost, 0);
+
+    return `
+<div class="trip-summary">
+  <div class="summary-card">
+    <span class="summary-label">安排数</span>
+    <span class="summary-value">${totalNodes}</span>
+  </div>
+  <div class="summary-card">
+    <span class="summary-label">已定位地点</span>
+    <span class="summary-value">${locatedNodes}</span>
+  </div>
+  ${includeBudget ? `
+  <div class="summary-card">
+    <span class="summary-label">预算余额</span>
+    <span class="summary-value">${formatCurrency(budgetLeft)}</span>
+  </div>
+  <div class="summary-card">
+    <span class="summary-label">预算使用</span>
+    <span class="summary-value">${itinerary.total_budget > 0 ? Math.round((totalCost / itinerary.total_budget) * 100) : 0}%</span>
+  </div>
+  ` : ''}
+</div>
+`;
+  }
+
   private generateDaySection(
     day: ItineraryDay,
     includeBudget: boolean,
@@ -126,6 +165,7 @@ class PDFExportService {
     if (nodes.length === 0) {
       html += '<div class="no-events">暂无安排</div>';
     } else {
+      html += this.generateRouteSummary(nodes);
       html += '<div class="events">';
       nodes.forEach((node, index) => {
         html += this.generateEventItem(node, index, includeBudget, includeNotes);
@@ -135,6 +175,21 @@ class PDFExportService {
 
     html += '</div>';
     return html;
+  }
+
+  private generateRouteSummary(nodes: ItineraryNode[]): string {
+    const locatedNodes = nodes.filter((node) => node.location);
+    if (locatedNodes.length < 2) {
+      return '';
+    }
+
+    return `
+<div class="route-summary">
+  <div class="route-title">今日路线顺序</div>
+  <div class="route-path">${locatedNodes.map((node) => this.escapeHtml(node.name)).join(' → ')}</div>
+  <div class="route-meta">已保存 ${locatedNodes.length} 个经纬度地点，可用于地图展示和路线规划。</div>
+</div>
+`;
   }
 
   private generateEventItem(
@@ -155,14 +210,40 @@ class PDFExportService {
   <div class="event-content">
     <div class="event-header">
       <span class="event-icon">${icon}</span>
-      <span class="event-name">${node.name}</span>
+      <span class="event-name">${this.escapeHtml(node.name)}</span>
       <span class="event-type">${typeLabel}</span>
     </div>
     <div class="event-details">
       <span class="duration">⏱ ${node.duration} 分钟</span>
       ${includeBudget && node.budget > 0 ? `<span class="budget">💰 ${formatCurrency(node.budget)}</span>` : ''}
+      ${node.location ? `<span class="location">📍 ${node.location.lat.toFixed(6)}, ${node.location.lng.toFixed(6)}</span>` : ''}
     </div>
-    ${includeNotes && node.notes ? `<div class="event-notes">${node.notes}</div>` : ''}
+    ${includeNotes && node.notes ? `<div class="event-notes">${this.escapeHtml(node.notes)}</div>` : ''}
+  </div>
+</div>
+`;
+  }
+
+  private generatePackingList(days: ItineraryDay[]): string {
+    const nodes = days.flatMap((day) => this.parseNodes(day.nodes));
+    const hasOutdoor = nodes.some((node) => ['attraction', 'activity', 'transport', 'free_time'].includes(node.type));
+    const hasHotel = nodes.some((node) => node.type === 'hotel');
+    const hasDining = nodes.some((node) => node.type === 'dining');
+    const items = [
+      '身份证件、银行卡和少量现金',
+      '手机、充电器、移动电源',
+      '常用药品和创可贴',
+      hasOutdoor ? '舒适步行鞋、防晒用品、雨具' : '',
+      hasHotel ? '酒店预订凭证、洗漱用品' : '',
+      hasDining ? '餐厅预约信息或排队取号截图' : '',
+      '门票、交通票据和离线行程单',
+    ].filter(Boolean);
+
+    return `
+<div class="packing-section">
+  <h2 class="section-title">行前清单</h2>
+  <div class="packing-list">
+    ${items.map((item) => `<div class="packing-item"><span class="checkbox"></span>${this.escapeHtml(item)}</div>`).join('')}
   </div>
 </div>
 `;
@@ -231,6 +312,34 @@ body {
   color: #333;
 }
 
+.trip-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 12px;
+  margin-bottom: 24px;
+}
+
+.summary-card {
+  padding: 14px;
+  border: 1px solid #e9ecef;
+  border-radius: 8px;
+  background: #f8fbff;
+}
+
+.summary-label {
+  display: block;
+  font-size: 11px;
+  color: #666;
+  margin-bottom: 5px;
+}
+
+.summary-value {
+  display: block;
+  font-size: 18px;
+  font-weight: 700;
+  color: #007AFF;
+}
+
 .day-section {
   margin-bottom: 30px;
   page-break-inside: avoid;
@@ -268,6 +377,33 @@ body {
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+
+.route-summary {
+  margin-bottom: 12px;
+  padding: 12px 14px;
+  border: 1px solid #d7ecff;
+  border-radius: 8px;
+  background: #f2f9ff;
+}
+
+.route-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: #006fd6;
+  margin-bottom: 4px;
+}
+
+.route-path {
+  font-size: 13px;
+  font-weight: 600;
+  color: #1f2937;
+}
+
+.route-meta {
+  margin-top: 4px;
+  font-size: 11px;
+  color: #667085;
 }
 
 .event-item {
@@ -328,6 +464,7 @@ body {
 
 .event-details {
   display: flex;
+  flex-wrap: wrap;
   gap: 15px;
   font-size: 12px;
   color: #666;
@@ -347,6 +484,41 @@ body {
   text-align: center;
   color: #999;
   font-style: italic;
+}
+
+.packing-section {
+  margin-top: 32px;
+  page-break-inside: avoid;
+}
+
+.section-title {
+  font-size: 20px;
+  margin-bottom: 12px;
+  color: #1a1a1a;
+}
+
+.packing-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px;
+}
+
+.packing-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid #e9ecef;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.checkbox {
+  width: 14px;
+  height: 14px;
+  border: 1px solid #99a3ad;
+  border-radius: 3px;
+  flex: 0 0 auto;
 }
 
 .footer {
@@ -491,6 +663,15 @@ body {
 
   private sanitizeFilename(name: string): string {
     return name.replace(/[^a-zA-Z0-9\u4e00-\u9fa5_-]/g, '_').substring(0, 50);
+  }
+
+  private escapeHtml(value: string): string {
+    return value
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
   }
 }
 

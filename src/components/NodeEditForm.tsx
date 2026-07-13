@@ -1,9 +1,9 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { X, Save, MapPin } from "lucide-react";
+import { X, Save, MapPin, TicketCheck } from "lucide-react";
 import { NODE_TYPE_OPTIONS } from "@/lib/nodeTypeMaps";
 import type { ItineraryNode } from "@/types/database";
 
@@ -19,6 +19,10 @@ interface NodeEditFormProps {
 export function NodeEditForm({ node, dayId, nodeIndex, onSave, onCancel, onOpenLocationPicker }: NodeEditFormProps) {
   const [editData, setEditData] = useState<ItineraryNode>({ ...node });
   const id = `${dayId}-${nodeIndex}`;
+
+  useEffect(() => {
+    setEditData({ ...node });
+  }, [node]);
 
   return (
     <div className="p-4 rounded-lg border bg-muted/30">
@@ -102,6 +106,84 @@ export function NodeEditForm({ node, dayId, nodeIndex, onSave, onCancel, onOpenL
             className="resize-none"
             rows={2}
           />
+        </div>
+        <div className="rounded-lg border bg-background/70 p-3">
+          <div className="mb-3 flex items-center gap-2 font-medium">
+            <TicketCheck className="h-4 w-4 text-primary" />
+            门票 / 预订信息
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <Label htmlFor={`node-reservation-order-${id}`}>订单号</Label>
+              <Input
+                id={`node-reservation-order-${id}`}
+                value={editData.reservation?.order_no || ""}
+                placeholder="例如：OTA20260630001"
+                onChange={(e) =>
+                  setEditData({
+                    ...editData,
+                    reservation: {
+                      ...editData.reservation,
+                      order_no: e.target.value,
+                    },
+                  })
+                }
+              />
+            </div>
+            <div>
+              <Label htmlFor={`node-reservation-time-${id}`}>预约时间</Label>
+              <Input
+                id={`node-reservation-time-${id}`}
+                type="datetime-local"
+                value={editData.reservation?.reserved_at || ""}
+                onChange={(e) =>
+                  setEditData({
+                    ...editData,
+                    reservation: {
+                      ...editData.reservation,
+                      reserved_at: e.target.value,
+                    },
+                  })
+                }
+              />
+            </div>
+          </div>
+          <div className="mt-3">
+            <Label htmlFor={`node-reservation-image-${id}`}>二维码 / 凭证图片链接</Label>
+            <Input
+              id={`node-reservation-image-${id}`}
+              value={editData.reservation?.qr_image || ""}
+              placeholder="可填写本地图片路径或在线图片链接"
+              onChange={(e) =>
+                setEditData({
+                  ...editData,
+                  reservation: {
+                    ...editData.reservation,
+                    qr_image: e.target.value,
+                  },
+                })
+              }
+            />
+          </div>
+          <div className="mt-3">
+            <Label htmlFor={`node-reservation-notes-${id}`}>预订备注</Label>
+            <Textarea
+              id={`node-reservation-notes-${id}`}
+              value={editData.reservation?.notes || ""}
+              placeholder="例如：需提前 30 分钟入园，凭身份证取票"
+              onChange={(e) =>
+                setEditData({
+                  ...editData,
+                  reservation: {
+                    ...editData.reservation,
+                    notes: e.target.value,
+                  },
+                })
+              }
+              className="resize-none"
+              rows={2}
+            />
+          </div>
         </div>
         <div className="flex gap-2 justify-end">
           <Button variant="outline" size="sm" onClick={onCancel}>

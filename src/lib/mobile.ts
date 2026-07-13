@@ -169,12 +169,16 @@ export function useOrientation() {
 export function useKeyboard() {
   const [keyboardOpen, setKeyboardOpen] = useState(false);
   const [keyboardHeight, setKeyboardHeight] = useState(0);
+  const [viewportHeight, setViewportHeight] = useState(
+    typeof window === "undefined" ? 0 : window.visualViewport?.height || window.innerHeight
+  );
 
   useEffect(() => {
     const handleResize = () => {
       const visualHeight = window.visualViewport?.height || window.innerHeight;
       const height = window.innerHeight - visualHeight;
       
+      setViewportHeight(visualHeight);
       setKeyboardHeight(height);
       setKeyboardOpen(height > 150); // 认为超过150px是键盘弹出
     };
@@ -191,7 +195,7 @@ export function useKeyboard() {
     };
   }, []);
 
-  return { keyboardOpen, keyboardHeight };
+  return { keyboardOpen, keyboardHeight, viewportHeight };
 }
 
 /**

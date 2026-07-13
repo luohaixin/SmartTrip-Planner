@@ -2,6 +2,10 @@
 // 在 Android 上，Tauri Store 可能不稳定，使用 localStorage 作为可靠的备选方案
 
 import { isSensitiveKey, secureStore, secureRetrieve } from './crypto';
+import { logger } from './logger';
+import { normalizeApiKey, normalizeBaseUrl, normalizeModelName } from '@/services/llm';
+
+const console = logger;
 
 // 检查是否在 Tauri 环境中
 function isTauri(): boolean {
@@ -199,8 +203,8 @@ export async function getLLMConfig(): Promise<{ apiKey: string; model: string; b
   console.log('[TauriStore] Loading LLM config...');
   try {
     const apiKey = (await getStoreValue<string>('llm_api_key')) || '';
-    const model = (await getStoreValue<string>('llm_model')) || 'moonshot-v1-8k';
-    const baseUrl = (await getStoreValue<string>('llm_base_url')) || 'https://api.moonshot.cn';
+    const model = (await getStoreValue<string>('llm_model')) || 'deepseek-v4-flash';
+    const baseUrl = (await getStoreValue<string>('llm_base_url')) || 'https://api.deepseek.com';
     
     console.log('[TauriStore] LLM config loaded:', { 
       apiKey: apiKey ? '***' : '(empty)', 
@@ -211,7 +215,7 @@ export async function getLLMConfig(): Promise<{ apiKey: string; model: string; b
     return { apiKey, model, baseUrl };
   } catch (error) {
     console.error('[TauriStore] Failed to load LLM config:', error);
-    return { apiKey: '', model: 'moonshot-v1-8k', baseUrl: 'https://api.moonshot.cn' };
+    return { apiKey: '', model: 'deepseek-v4-flash', baseUrl: 'https://api.deepseek.com' };
   }
 }
 
@@ -221,13 +225,13 @@ export async function setLLMConfig(config: { apiKey?: string; model?: string; ba
     const promises: Promise<void>[] = [];
     
     if (config.apiKey !== undefined) {
-      promises.push(setStoreValue('llm_api_key', config.apiKey));
+      promises.push(setStoreValue('llm_api_key', normalizeApiKey(config.apiKey)));
     }
     if (config.model !== undefined) {
-      promises.push(setStoreValue('llm_model', config.model));
+      promises.push(setStoreValue('llm_model', normalizeModelName(config.model)));
     }
     if (config.baseUrl !== undefined) {
-      promises.push(setStoreValue('llm_base_url', config.baseUrl));
+      promises.push(setStoreValue('llm_base_url', normalizeBaseUrl(config.baseUrl)));
     }
     
     await Promise.all(promises);
@@ -239,23 +243,35 @@ export async function setLLMConfig(config: { apiKey?: string; model?: string; ba
 }
 
 // 高德地图配置专用方法
-export async function getMapConfig(): Promise<{ amapKey: string }> {
+export async function getMapConfig(): Promise<{ amapKey: string; amapJsKey: string; amapSecurityJsCode: string }> {
   console.log('[TauriStore] Loading Map config...');
   try {
     const amapKey = (await getStoreValue<string>('amap_key')) || '';
-    console.log('[TauriStore] Map config loaded:', { amapKey: amapKey ? '***' : '(empty)' });
-    return { amapKey };
+    const amapJsKey = (await getStoreValue<string>('amap_js_key')) || '';
+    const amapSecurityJsCode = (await getStoreValue<string>('amap_security_js_code')) || '';
+    console.log('[TauriStore] Map config loaded:', {
+      amapKey: amapKey ? '***' : '(empty)',
+      amapJsKey: amapJsKey ? '***' : '(empty)',
+      amapSecurityJsCode: amapSecurityJsCode ? '***' : '(empty)',
+    });
+    return { amapKey, amapJsKey, amapSecurityJsCode };
   } catch (error) {
     console.error('[TauriStore] Failed to load map config:', error);
-    return { amapKey: '' };
+    return { amapKey: '', amapJsKey: '', amapSecurityJsCode: '' };
   }
 }
 
-export async function setMapConfig(config: { amapKey?: string }): Promise<void> {
+export async function setMapConfig(config: { amapKey?: string; amapJsKey?: string; amapSecurityJsCode?: string }): Promise<void> {
   console.log('[TauriStore] Saving Map config...');
   try {
     if (config.amapKey !== undefined) {
-      await setStoreValue('amap_key', config.amapKey);
+      await setStoreValue('amap_key', config.amapKey.trim());
+    }
+    if (config.amapJsKey !== undefined) {
+      await setStoreValue('amap_js_key', config.amapJsKey.trim());
+    }
+    if (config.amapSecurityJsCode !== undefined) {
+      await setStoreValue('amap_security_js_code', config.amapSecurityJsCode.trim());
     }
     console.log('[TauriStore] Map config saved');
   } catch (error) {

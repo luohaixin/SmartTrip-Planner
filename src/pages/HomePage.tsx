@@ -2,7 +2,6 @@ import { useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Separator } from "@/components/ui/separator";
 import {
   Sparkles,
   Map,
@@ -15,12 +14,15 @@ import {
 } from "lucide-react";
 import { useAppStore } from "@/stores/appStore";
 import { useAPIConfig } from "@/hooks/usePreferences";
+import { SkyScape } from "@/components/brand/SkyScape";
 
 export default function HomePage() {
   const navigate = useNavigate();
   const { itineraries } = useAppStore();
   const { config: llmConfig, loading: configLoading } = useAPIConfig();
   const isConfigured = !!llmConfig?.apiKey;
+  const confirmedItineraryCount = itineraries.filter((i) => i.status === "confirmed").length;
+  const exploredCityCount = new Set(itineraries.map((i) => i.destination).filter(Boolean)).size;
 
   const features = [
     {
@@ -49,6 +51,33 @@ export default function HomePage() {
     },
   ];
 
+  const quickStats = [
+    {
+      icon: <Map className="h-6 w-6 text-primary" />,
+      label: "已有行程",
+      value: itineraries.length,
+      helper: "查看和管理全部计划",
+      iconClassName: "bg-blue-500/10",
+      action: () => navigate("/itineraries"),
+    },
+    {
+      icon: <Calendar className="h-6 w-6 text-green-600" />,
+      label: "即将出发",
+      value: confirmedItineraryCount,
+      helper: "查看已确认行程",
+      iconClassName: "bg-emerald-500/10",
+      action: () => navigate("/itineraries?status=confirmed"),
+    },
+    {
+      icon: <MapPin className="h-6 w-6 text-blue-600" />,
+      label: "探索城市",
+      value: exploredCityCount,
+      helper: "打开地图探索地点",
+      iconClassName: "bg-cyan-500/10",
+      action: () => navigate("/map?mode=explore"),
+    },
+  ];
+
   if (configLoading) {
     return (
       <div className="flex items-center justify-center h-64">
@@ -60,118 +89,94 @@ export default function HomePage() {
   return (
     <div className="space-y-8 animate-fade-in">
       {/* Hero Section */}
-      <div className="text-center space-y-4 py-8">
-        <div className="inline-flex items-center justify-center p-3 bg-primary/10 rounded-full mb-4">
-          <Compass className="h-8 w-8 text-primary" />
-        </div>
-        <h1 className="text-4xl font-bold tracking-tight">
-          智游规划
-        </h1>
-        <p className="text-xl text-muted-foreground max-w-2xl mx-auto">
-          你的个人智能旅游规划助手
-          <br />
-          <span className="text-base">
-            通过 AI 对话，快速生成个性化的旅行方案
-          </span>
-        </p>
-        <div className="flex items-center justify-center gap-4 pt-4">
-          <Button
-            size="lg"
-            onClick={() => navigate("/chat")}
-            disabled={!isConfigured}
-          >
-            <Sparkles className="mr-2 h-5 w-5" />
-            {isConfigured ? "开始规划旅程" : "请先配置 API Key"}
-          </Button>
-          <Button
-            size="lg"
-            variant="outline"
-            onClick={() => navigate("/itineraries")}
-          >
-            <Map className="mr-2 h-5 w-5" />
-            查看我的行程
-          </Button>
-        </div>
-        {!isConfigured && (
-          <p className="text-sm text-muted-foreground">
-            首次使用？请先前往
-            <Button
-              variant="link"
-              className="h-auto p-0"
-              onClick={() => navigate("/settings")}
-            >
-              系统设置
-            </Button>
-            配置 API Key
+      <div className="relative overflow-hidden rounded-[2rem] min-h-[360px] shadow-[0_28px_80px_-42px_rgba(32,104,176,.65)]">
+        <SkyScape className="sky-scape-fill" />
+        <div className="absolute inset-0 bg-gradient-to-r from-white/86 via-white/36 to-white/5" />
+        <div className="relative z-10 max-w-3xl px-8 py-10 lg:px-12 lg:py-14">
+          <div className="inline-flex items-center gap-2 rounded-full bg-white/70 px-4 py-2 text-sm font-semibold text-blue-700 shadow-sm backdrop-blur">
+            <Compass className="h-4 w-4" />
+            蓝天山湖旅行规划
+          </div>
+          <h1 className="mt-5 text-4xl font-bold tracking-tight text-slate-950 lg:text-5xl">
+            把灵感变成可执行的旅行计划
+          </h1>
+          <p className="mt-4 max-w-2xl text-lg text-slate-600">
+            像在地图上画一条路线一样，用 AI 串联目的地、天气、预算、交通和每日任务。
           </p>
-        )}
+          <div className="mt-7 flex flex-col gap-3 rounded-3xl bg-white/75 p-3 shadow-[0_18px_50px_-28px_rgba(32,104,176,.72)] backdrop-blur-xl sm:flex-row sm:items-center">
+            <div className="flex-1 px-4 py-3 text-left font-semibold text-slate-800">
+              帮我规划一次 3 天的北京文化之旅，预算 5000 元
+            </div>
+            <Button
+              size="lg"
+              onClick={() => navigate("/chat")}
+              disabled={!isConfigured}
+              className="sky-button rounded-2xl"
+            >
+              <Sparkles className="mr-2 h-5 w-5" />
+              {isConfigured ? "生成智能行程" : "请先配置 API Key"}
+            </Button>
+          </div>
+          {!isConfigured && (
+            <p className="mt-3 text-sm text-slate-600">
+              首次使用？请先前往
+              <Button
+                variant="link"
+                className="h-auto p-0 text-blue-700"
+                onClick={() => navigate("/settings")}
+              >
+                系统设置
+              </Button>
+              配置 API Key
+            </p>
+          )}
+        </div>
       </div>
 
-      <Separator />
-
       {/* Quick Stats */}
-      {itineraries.length > 0 && (
-        <div className="grid gap-4 md:grid-cols-3">
-          <Card>
-            <CardContent className="p-6">
-              <div className="flex items-center gap-4">
-                <div className="p-3 bg-primary/10 rounded-lg">
-                  <Map className="h-6 w-6 text-primary" />
+      <div className="grid gap-4 md:grid-cols-3">
+        {quickStats.map((stat) => (
+          <button
+            key={stat.label}
+            type="button"
+            onClick={stat.action}
+            className="group text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 rounded-3xl"
+            aria-label={`${stat.label}：${stat.value}，${stat.helper}`}
+          >
+            <Card className="sky-card h-full rounded-3xl transition-all duration-200 group-hover:-translate-y-1 group-hover:border-blue-300/80 group-hover:shadow-[0_20px_54px_-34px_rgba(29,102,245,.8)]">
+              <CardContent className="p-6">
+                <div className="flex items-center justify-between gap-4">
+                  <div className="flex items-center gap-4">
+                    <div className={`p-3 rounded-2xl ${stat.iconClassName}`}>
+                      {stat.icon}
+                    </div>
+                    <div>
+                      <p className="text-sm text-muted-foreground">{stat.label}</p>
+                      <p className="text-2xl font-bold">{stat.value}</p>
+                      <p className="mt-1 text-xs text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100">
+                        {stat.helper}
+                      </p>
+                    </div>
+                  </div>
+                  <ArrowRight className="h-5 w-5 text-muted-foreground opacity-0 transition-all group-hover:translate-x-1 group-hover:opacity-100" />
                 </div>
-                <div>
-                  <p className="text-sm text-muted-foreground">已有行程</p>
-                  <p className="text-2xl font-bold">{itineraries.length}</p>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardContent className="p-6">
-              <div className="flex items-center gap-4">
-                <div className="p-3 bg-green-500/10 rounded-lg">
-                  <Calendar className="h-6 w-6 text-green-600" />
-                </div>
-                <div>
-                  <p className="text-sm text-muted-foreground">即将出发</p>
-                  <p className="text-2xl font-bold">
-                    {
-                      itineraries.filter((i) => i.status === "confirmed")
-                        .length
-                    }
-                  </p>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardContent className="p-6">
-              <div className="flex items-center gap-4">
-                <div className="p-3 bg-blue-500/10 rounded-lg">
-                  <MapPin className="h-6 w-6 text-blue-600" />
-                </div>
-                <div>
-                  <p className="text-sm text-muted-foreground">探索城市</p>
-                  <p className="text-2xl font-bold">
-                    {new Set(itineraries.map((i) => i.destination)).size}
-                  </p>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-        </div>
-      )}
+              </CardContent>
+            </Card>
+          </button>
+        ))}
+      </div>
 
       {/* Features */}
       <div className="grid gap-6 md:grid-cols-3">
         {features.map((feature, index) => (
           <Card
             key={index}
-            className={feature.primary ? "border-primary/50" : ""}
+            className={`sky-card rounded-3xl transition-transform hover:-translate-y-1 ${feature.primary ? "border-blue-300/70" : ""}`}
           >
             <CardHeader>
               <div className="flex items-center gap-3">
                 <div
-                  className={`p-2 rounded-lg ${feature.primary ? "bg-primary text-primary-foreground" : "bg-muted"
+                  className={`p-3 rounded-2xl ${feature.primary ? "bg-gradient-to-br from-blue-600 to-cyan-500 text-white" : "bg-white/70 text-blue-700"
                     }`}
                 >
                   {feature.icon}
@@ -185,7 +190,7 @@ export default function HomePage() {
               </CardDescription>
               <Button
                 variant={feature.primary ? "default" : "outline"}
-                className="w-full"
+                className={`w-full rounded-2xl ${feature.primary ? "sky-button" : "bg-white/60"}`}
                 onClick={feature.action}
               >
                 {feature.actionLabel}
@@ -197,7 +202,7 @@ export default function HomePage() {
       </div>
 
       {/* How It Works */}
-      <Card className="bg-muted/50">
+      <Card className="sky-card rounded-3xl">
         <CardHeader>
           <CardTitle>如何使用</CardTitle>
           <CardDescription>简单三步，开启智能旅行规划</CardDescription>
@@ -210,7 +215,7 @@ export default function HomePage() {
                 <span className="font-medium">配置 API</span>
               </div>
               <p className="text-sm text-muted-foreground">
-                在系统设置中配置您的 Kimi API Key
+                在系统设置中配置您的 DeepSeek API Key
               </p>
             </div>
             <div className="space-y-2">

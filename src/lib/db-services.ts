@@ -1,5 +1,6 @@
 import { initDatabase } from './db';
 import { isSensitiveKey, secureStore, secureRetrieve } from './crypto';
+import { logger } from './logger';
 import type {
   UserPreferences,
   Itinerary,
@@ -10,7 +11,13 @@ import type {
   ItineraryPlan,
   TripProgress,
   NodeCompletion,
+  FavoritePOI,
+  PackingItem,
+  Expense,
+  OfflineItineraryCache,
 } from '../types/database';
+
+const console = logger;
 
 // Helper function to execute SQL
 async function execute(sql: string, params?: any[]) {
@@ -124,9 +131,9 @@ export const UserPreferencesService = {
 export const ItineraryService = {
   async create(data: Omit<Itinerary, 'id' | 'created_at' | 'updated_at'>): Promise<number> {
     const result = await execute(
-      `INSERT INTO itineraries (title, destination, start_date, end_date, total_budget, actual_cost, status)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      [data.title, data.destination, data.start_date, data.end_date, data.total_budget, data.actual_cost, data.status]
+      `INSERT INTO itineraries (title, destination, start_date, end_date, total_budget, actual_cost, status, segments)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [data.title, data.destination, data.start_date, data.end_date, data.total_budget, data.actual_cost, data.status, data.segments || null]
     );
     return result.lastInsertId ?? 0;
   },
@@ -178,6 +185,7 @@ export const ItineraryService = {
       total_budget: plan.total_budget,
       actual_cost: 0,
       status: 'draft',
+      segments: plan.segments ? JSON.stringify(plan.segments) : null,
     });
 
     for (const day of plan.days) {
@@ -266,11 +274,171 @@ export const POICacheService = {
   },
 };
 
+type FavoritePOIInput = {
+  id: string;
+  name: string;
+  type?: string;
+  address?: string;
+  location?: { lat: number; lng: number };
+};
+
+export const FavoritePOIService = {
+  async getAll(): Promise<FavoritePOI[]> {
+    return select<FavoritePOI>('SELECT * FROM favorite_pois ORDER BY created_at DESC');
+  },
+
+  async isFavorite(poiId: string): Promise<boolean> {
+    const rows = await select<{ count: number }>(
+      'SELECT COUNT(*) as count FROM favorite_pois WHERE poi_id = ?',
+      [poiId]
+    );
+    return (rows[0]?.count || 0) > 0;
+  },
+
+  async upsertFromPOI(poi: FavoritePOIInput): Promise<void> {
+    await execute(
+      `INSERT INTO favorite_pois (poi_id, name, poi_type, address, location, data, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+       ON CONFLICT(poi_id) DO UPDATE SET
+       name = excluded.name,
+       poi_type = excluded.poi_type,
+       address = excluded.address,
+       location = excluded.location,
+       data = excluded.data`,
+      [
+        poi.id,
+        poi.name || '未命名地点',
+        poi.type || '',
+        poi.address || '',
+        JSON.stringify(poi.location || {}),
+        JSON.stringify(poi),
+      ]
+    );
+  },
+
+  async deleteByPoiId(poiId: string): Promise<void> {
+    await execute('DELETE FROM favorite_pois WHERE poi_id = ?', [poiId]);
+  },
+
+  parseData<T = FavoritePOIInput>(favorite: FavoritePOI): T {
+    try {
+      return JSON.parse(favorite.data);
+    } catch {
+      return {
+        id: favorite.poi_id,
+        name: favorite.name,
+        type: favorite.poi_type,
+        address: favorite.address,
+        location: JSON.parse(favorite.location || '{}'),
+      } as T;
+    }
+  },
+};
+
+export const PackingItemService = {
+  async getByItineraryId(itineraryId: number): Promise<PackingItem[]> {
+    return select<PackingItem>(
+      'SELECT * FROM packing_items WHERE itinerary_id = ? ORDER BY checked ASC, category ASC, id ASC',
+      [itineraryId]
+    );
+  },
+
+  async create(
+    itineraryId: number,
+    text: string,
+    category: string = '其他',
+    source: PackingItem['source'] = 'manual'
+  ): Promise<number> {
+    const result = await execute(
+      `INSERT OR IGNORE INTO packing_items (itinerary_id, text, category, source, updated_at)
+       VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)`,
+      [itineraryId, text.trim(), category, source]
+    );
+    return result.lastInsertId ?? 0;
+  },
+
+  async createMany(
+    itineraryId: number,
+    items: Array<{ text: string; category: string; source?: PackingItem['source'] }>
+  ): Promise<void> {
+    for (const item of items) {
+      await this.create(itineraryId, item.text, item.category, item.source || 'auto');
+    }
+  },
+
+  async setChecked(id: number, checked: boolean): Promise<void> {
+    await execute(
+      'UPDATE packing_items SET checked = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
+      [checked ? 1 : 0, id]
+    );
+  },
+
+  async delete(id: number): Promise<void> {
+    await execute('DELETE FROM packing_items WHERE id = ?', [id]);
+  },
+};
+
+export const ExpenseService = {
+  async getByItineraryId(itineraryId: number): Promise<Expense[]> {
+    return select<Expense>(
+      'SELECT * FROM expenses WHERE itinerary_id = ? ORDER BY spent_at DESC, id DESC',
+      [itineraryId]
+    );
+  },
+
+  async create(data: Omit<Expense, 'id' | 'created_at' | 'updated_at'>): Promise<number> {
+    const result = await execute(
+      `INSERT INTO expenses (itinerary_id, day_id, node_index, category, amount, note, payment_method, spent_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        data.itinerary_id,
+        data.day_id,
+        data.node_index,
+        data.category,
+        data.amount,
+        data.note,
+        data.payment_method,
+        data.spent_at,
+      ]
+    );
+    return result.lastInsertId ?? 0;
+  },
+
+  async delete(id: number): Promise<void> {
+    await execute('DELETE FROM expenses WHERE id = ?', [id]);
+  },
+};
+
+export const OfflineItineraryCacheService = {
+  async getByItineraryId(itineraryId: number): Promise<OfflineItineraryCache | null> {
+    const rows = await select<OfflineItineraryCache>(
+      'SELECT * FROM offline_itinerary_cache WHERE itinerary_id = ?',
+      [itineraryId]
+    );
+    return rows[0] || null;
+  },
+
+  async upsert(itineraryId: number, snapshot: string): Promise<void> {
+    await execute(
+      `INSERT INTO offline_itinerary_cache (itinerary_id, snapshot, cached_at, updated_at)
+       VALUES (?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+       ON CONFLICT(itinerary_id) DO UPDATE SET
+       snapshot = excluded.snapshot,
+       updated_at = CURRENT_TIMESTAMP`,
+      [itineraryId, snapshot]
+    );
+  },
+
+  async delete(itineraryId: number): Promise<void> {
+    await execute('DELETE FROM offline_itinerary_cache WHERE itinerary_id = ?', [itineraryId]);
+  },
+};
+
 export const ChatSessionService = {
   async create(data: Omit<ChatSession, 'id' | 'created_at'>): Promise<number> {
     const result = await execute(
-      `INSERT INTO chat_sessions (session_type, content, metadata)
-       VALUES (?, ?, ?)`,
+      `INSERT INTO chat_sessions (session_type, content, metadata, updated_at)
+       VALUES (?, ?, ?, CURRENT_TIMESTAMP)`,
       [data.session_type, data.content, data.metadata]
     );
     return result.lastInsertId ?? 0;
@@ -278,16 +446,45 @@ export const ChatSessionService = {
 
   async getRecent(limit: number = 10): Promise<ChatSession[]> {
     return select<ChatSession>(
-      'SELECT * FROM chat_sessions ORDER BY created_at DESC LIMIT ?',
+      'SELECT * FROM chat_sessions ORDER BY updated_at DESC, id DESC LIMIT ?',
       [limit]
     );
   },
 
   async getBySessionType(sessionType: string, limit: number = 10): Promise<ChatSession[]> {
     return select<ChatSession>(
-      'SELECT * FROM chat_sessions WHERE session_type = ? ORDER BY created_at DESC LIMIT ?',
+      'SELECT * FROM chat_sessions WHERE session_type = ? ORDER BY updated_at DESC, id DESC LIMIT ?',
       [sessionType, limit]
     );
+  },
+
+  async update(id: number, data: Partial<Omit<ChatSession, 'id' | 'created_at'>>): Promise<void> {
+    const fields: string[] = [];
+    const values: unknown[] = [];
+
+    Object.entries(data).forEach(([key, value]) => {
+      if (value !== undefined) {
+        fields.push(`${key} = ?`);
+        values.push(value);
+      }
+    });
+
+    if (fields.length === 0) return;
+
+    fields.push('updated_at = CURRENT_TIMESTAMP');
+
+    await execute(
+      `UPDATE chat_sessions SET ${fields.join(', ')} WHERE id = ?`,
+      [...values, id]
+    );
+  },
+
+  async delete(id: number): Promise<void> {
+    await execute('DELETE FROM chat_sessions WHERE id = ?', [id]);
+  },
+
+  async clearBySessionType(sessionType: string): Promise<void> {
+    await execute('DELETE FROM chat_sessions WHERE session_type = ?', [sessionType]);
   },
 
   async clearAll(): Promise<void> {
@@ -335,8 +532,8 @@ export const AppConfigService = {
   async getLLMConfig(): Promise<{ apiKey: string; model: string; baseUrl: string }> {
     console.log('[AppConfigService] Getting LLM config...');
     const apiKey = (await this.get('llm_api_key')) || '';
-    const model = (await this.get('llm_model')) || 'moonshot-v1-8k';
-    const baseUrl = (await this.get('llm_base_url')) || 'https://api.moonshot.cn';
+    const model = (await this.get('llm_model')) || 'deepseek-v4-flash';
+    const baseUrl = (await this.get('llm_base_url')) || 'https://api.deepseek.com';
     const result = { apiKey, model, baseUrl };
     console.log('[AppConfigService] LLM config:', { apiKey: apiKey ? '***' : '(empty)', model, baseUrl });
     return result;

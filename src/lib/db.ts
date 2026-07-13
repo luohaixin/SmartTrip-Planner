@@ -1,4 +1,7 @@
 import Database from '@tauri-apps/plugin-sql';
+import { logger } from './logger';
+
+const console = logger;
 
 let db: Database | null = null;
 let dbInitialized = false;
@@ -97,10 +100,16 @@ export async function initDatabase(): Promise<Database | null> {
         total_budget REAL DEFAULT 0,
         actual_cost REAL DEFAULT 0,
         status TEXT DEFAULT 'draft',
+        segments TEXT DEFAULT NULL,
         created_at TEXT DEFAULT CURRENT_TIMESTAMP,
         updated_at TEXT DEFAULT CURRENT_TIMESTAMP
       )
     `);
+    try {
+      await db.execute(`ALTER TABLE itineraries ADD COLUMN segments TEXT DEFAULT NULL`);
+    } catch {
+      // Existing databases already have this column.
+    }
     console.log('[DB] itineraries table ready');
 
     // 创建行程天数表
@@ -167,9 +176,15 @@ export async function initDatabase(): Promise<Database | null> {
         session_type TEXT NOT NULL,
         content TEXT NOT NULL,
         metadata TEXT DEFAULT '{}',
-        created_at TEXT DEFAULT CURRENT_TIMESTAMP
+        created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+        updated_at TEXT DEFAULT CURRENT_TIMESTAMP
       )
     `);
+    try {
+      await db.execute(`ALTER TABLE chat_sessions ADD COLUMN updated_at TEXT DEFAULT CURRENT_TIMESTAMP`);
+    } catch {
+      // Existing databases already have this column.
+    }
     console.log('[DB] chat_sessions table ready');
 
     // 创建行程执行进度表
@@ -205,6 +220,71 @@ export async function initDatabase(): Promise<Database | null> {
       )
     `);
     console.log('[DB] node_completions table ready');
+
+    // 创建收藏 POI 表
+    await db.execute(`
+      CREATE TABLE IF NOT EXISTS favorite_pois (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        poi_id TEXT NOT NULL UNIQUE,
+        name TEXT NOT NULL,
+        poi_type TEXT DEFAULT '',
+        address TEXT DEFAULT '',
+        location TEXT DEFAULT '{}',
+        data TEXT NOT NULL,
+        created_at TEXT DEFAULT CURRENT_TIMESTAMP
+      )
+    `);
+    console.log('[DB] favorite_pois table ready');
+
+    // 创建行前清单表
+    await db.execute(`
+      CREATE TABLE IF NOT EXISTS packing_items (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        itinerary_id INTEGER NOT NULL,
+        text TEXT NOT NULL,
+        category TEXT DEFAULT '其他',
+        checked BOOLEAN DEFAULT 0,
+        source TEXT DEFAULT 'manual',
+        created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+        updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (itinerary_id) REFERENCES itineraries(id) ON DELETE CASCADE,
+        UNIQUE(itinerary_id, text)
+      )
+    `);
+    console.log('[DB] packing_items table ready');
+
+    // 创建费用记账表
+    await db.execute(`
+      CREATE TABLE IF NOT EXISTS expenses (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        itinerary_id INTEGER NOT NULL,
+        day_id INTEGER,
+        node_index INTEGER,
+        category TEXT DEFAULT '其他',
+        amount REAL NOT NULL,
+        note TEXT DEFAULT '',
+        payment_method TEXT DEFAULT '未记录',
+        spent_at TEXT DEFAULT CURRENT_TIMESTAMP,
+        created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+        updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (itinerary_id) REFERENCES itineraries(id) ON DELETE CASCADE,
+        FOREIGN KEY (day_id) REFERENCES itinerary_days(id) ON DELETE SET NULL
+      )
+    `);
+    console.log('[DB] expenses table ready');
+
+    // 创建离线行程缓存表
+    await db.execute(`
+      CREATE TABLE IF NOT EXISTS offline_itinerary_cache (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        itinerary_id INTEGER NOT NULL UNIQUE,
+        snapshot TEXT NOT NULL,
+        cached_at TEXT DEFAULT CURRENT_TIMESTAMP,
+        updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (itinerary_id) REFERENCES itineraries(id) ON DELETE CASCADE
+      )
+    `);
+    console.log('[DB] offline_itinerary_cache table ready');
 
     dbInitialized = true;
     console.log('[DB] Database initialized successfully');
